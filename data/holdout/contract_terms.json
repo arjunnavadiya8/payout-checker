@@ -1,0 +1,19 @@
+{
+  "platform": "FoodApp",
+  "cafe_name": "Sample Cafe",
+  "restaurant_id": "DEMO-001",
+  "as_of_date": "2026-12-03",
+  "commission_rate": "0.22",
+  "collection_fee_rate": "0.02",
+  "gst_on_fees_rate": "0.18",
+  "tds_rate": "0.001",
+  "fee_and_tds_base": "gross_amount minus restaurant_discount",
+  "cycle_start_weekday": "Sunday",
+  "payout_days_after_cycle_end": 4,
+  "bank_credit_grace_days": 1,
+  "dispute_window_days_from_payout": 30,
+  "rounding_tolerance_inr": "1.00",
+  "refund_rule": "Restaurant pays only when the restaurant is at fault",
+  "cancellation_rule": "Cancelled orders are not paid and not charged",
+  "ads_rule": "Ads need a recorded owner approval; approved amount includes GST"
+}

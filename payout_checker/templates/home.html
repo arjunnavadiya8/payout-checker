@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block main %}
+<h1>Overview</h1>
+{% if upload %}
+<p class="box good" role="status">
+  {% if upload.already_saved %}These files were already checked for this date, so nothing changed.
+  {% else %}Files checked. {{ upload.new }} new case(s){% if upload.cleared %}, {{ upload.cleared }} cleared{% endif %}.{% endif %}
+</p>
+{% endif %}
+{% if ai_result %}<p class="box good" role="status">{{ ai_result }}</p>{% endif %}
+{% if not uploads %}
+<p>Start by uploading your five files for one month.</p>
+<p><a class="button" href="/upload">Upload files</a></p>
+{% else %}
+<dl class="figures">
+  <div><dt>Found, not approved yet</dt><dd>{{ claim|sum(attribute="amount")|rs }}</dd></div>
+  <div><dt>Approved</dt><dd>{{ totals.approved|rs }}</dd></div>
+  <div><dt>Sent</dt><dd>{{ totals.sent|rs }}</dd></div>
+  <div><dt>Platform agreed to pay</dt><dd>{{ totals.agreed|rs }}</dd></div>
+  <div><dt>Reached your bank</dt><dd>{{ totals.recovered|rs }}</dd></div>
+</dl>
+
+<h2>What to do next</h2>
+<ol class="steps">
+  {% if unread %}
+  <li>
+    <h3>{{ unread }} complaint note(s) to read</h3>
+    <p>AI can read them and suggest who was at fault. This sends the notes to {{ ai_name }}, with phone numbers and emails hidden. It can take a minute or two.</p>
+    <form method="post" action="/read-notes"><button>Read notes with AI</button></form>
+  </li>
+  {% endif %}
+  {% if answer %}
+  <li><h3>{{ answer|length }} case(s) need your answer</h3><p><a href="/cases?show=answer">Answer them</a>{% if unread %}, or let AI read the notes first{% endif %}</p></li>
+  {% endif %}
+  {% if messages %}
+  <li><h3>{{ messages|length }} message(s) to check</h3><p><a href="/messages">Edit, approve or reject them</a></p></li>
+  {% endif %}
+  {% if to_send %}
+  <li><h3>{{ to_send|length }} approved message(s) to send</h3><p>{% for c in to_send %}<a href="/messages/{{ c.approval.id }}">{{ c.approval.payout_id or "Missing payout reports" }}</a>{% if c.due %} by {{ c.due|day }}{% if c.due < today %} <strong class="late">Passed</strong>{% endif %}{% endif %}{{ ", " if not loop.last }}{% endfor %}</p></li>
+  {% endif %}
+  {% if to_chase %}
+  <li><h3>{{ to_chase|length }} claim(s) to follow up</h3><p>{% for c in to_chase %}<a href="/messages/{{ c.approval.id }}">{{ c.approval.payout_id or "Missing payout reports" }}</a>: {{ STATES[c.state]|lower }}{{ ", " if not loop.last }}{% endfor %}</p></li>
+  {% endif %}
+  {% if not (unread or answer or messages or to_send or to_chase) %}<li><h3>Nothing is waiting for you</h3><p><a href="/upload">Upload another month</a></p></li>{% endif %}
+</ol>
+
+<h2>Uploads</h2>
+<table>
+  <thead><tr><th>Uploaded</th><th>Checked as of</th><th class="num">Orders</th><th class="num">Payout lines</th></tr></thead>
+  <tbody>{% for u in uploads %}
+  <tr><td data-label="Uploaded">{{ u.created_at|day }}</td><td data-label="Checked as of">{{ u.as_of|day }}</td><td class="num" data-label="Orders">{{ u.orders }}</td><td class="num" data-label="Payout lines">{{ u.payout_lines }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% endif %}
+{% endblock %}

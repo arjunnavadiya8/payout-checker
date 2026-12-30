@@ -1,0 +1,16 @@
+# Only needed for --ai
+google-genai==3.12.0
+groq==1.7.0
+pydantic>=2,<3
+# Only needed for the web service
+fastapi==0.170.4
+psycopg[binary,pool]==3.3.11
+jinja2==3.1.6
+python-multipart==0.0.37
+uvicorn==0.58.0
+# Only needed for the reply investigator
+langchain-core==1.9.8
+langchain-google-genai==4.6.1
+langchain-groq==1.2.1
+langgraph==1.3.6
+langgraph-checkpoint-postgres==3.3.1

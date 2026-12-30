@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Check message{% endblock %}
+{% block main %}
+<p><a href="/messages">All messages</a></p>
+<h1>{{ "Payout " ~ message.payout_id if message.payout_id else "Missing payout reports" }}: {{ message.total|rs }}</h1>
+{% if message.stale %}
+<p class="box bad">The cases changed after you wrote this. Compare it with the new draft below. Then update your text and approve it, or rebuild the message.</p>
+{% endif %}
+{% for w in warnings %}<p class="box bad">{{ w }}</p>{% endfor %}
+{% if message.draft.checks %}
+<h2>Check before you approve</h2>
+<ul class="checks">{% for c in message.draft.checks %}<li>{{ c }}</li>{% endfor %}</ul>
+{% endif %}
+<h2>Message</h2>
+<form method="post">
+  <input type="hidden" name="basis" value="{{ message.basis }}">
+  <textarea name="text" aria-label="Message text" rows="24" maxlength="20000">
+{{ text }}</textarea>
+  <div class="actions">
+    <button name="action" value="approve">Approve this text</button>
+    <button name="action" value="save" class="plain">Save for later</button>
+    {% if message.edit %}<button name="action" value="reset" class="plain">Rebuild from the cases</button>{% endif %}
+    <button name="action" value="reject" class="danger">Reject: claim none of these</button>
+  </div>
+</form>
+{% if message.stale or error %}<h2>New draft</h2><pre>{{ message.draft.message }}</pre>{% endif %}
+<h2>Cases in this message</h2>
+<ul>{% for c in message.cases %}<li><a href="/cases/{{ c.id }}">{{ TITLES[c.case_type] or c.case_type }}</a> {{ c.order_id or c.line_id }}, {{ c.amount|rs }}</li>{% endfor %}</ul>
+{% endblock %}

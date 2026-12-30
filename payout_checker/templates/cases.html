@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Cases{% endblock %}
+{% block main %}
+<h1>Cases</h1>
+<nav class="tabs" aria-label="Case groups">
+  {% for name, tab in TABS.items() %}<a href="/cases?show={{ name }}" {% if name == show %}aria-current="page"{% endif %}>{{ tab[0] }} <span>{{ groups[name]|length }}</span></a>{% endfor %}
+</nav>
+{% if groups[show] %}
+<table>
+  <thead><tr><th>Problem</th><th>Order or payout</th><th>Deadline</th><th class="num">Amount</th></tr></thead>
+  <tbody>{% for c in groups[show] %}
+  <tr>
+    <td><a href="/cases/{{ c.id }}">{{ TITLES[c.case_type] or c.case_type }}</a><br><small>{{ c.explanation }}</small></td>
+    <td data-label="For">{{ c.order_id or c.payout_id or ("Week of " ~ c.week|day) }}</td>
+    <td data-label="Deadline">{% if c.deadline %}{{ c.deadline|day }}{% if c.deadline < today and show not in ("approved", "cleared", "none") %} <strong class="late">Passed</strong>{% endif %}{% else %}None{% endif %}</td>
+    <td class="num" data-label="Amount">{{ (c.approved_amount if c.approval_id else c.amount)|rs }}</td>
+  </tr>{% endfor %}</tbody>
+</table>
+{% else %}<p class="empty">No cases here.</p>{% endif %}
+{% endblock %}

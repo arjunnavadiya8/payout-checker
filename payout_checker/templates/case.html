@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{{ TITLES[case.case_type] or case.case_type }}{% endblock %}
+{% block main %}
+<p><a href="/cases">All cases</a></p>
+<h1>{{ TITLES[case.case_type] or case.case_type }}: {{ case.amount|rs }}</h1>
+<p>{{ case.explanation }}</p>
+{% if case.cleared_at %}<p class="box">A later upload no longer shows this problem.</p>{% endif %}
+{% if case.approval_id %}
+<p class="box">This is in <a href="/messages/{{ case.approval_id }}">approved message {{ case.approval_id }}</a>, for {{ case.approved_amount|rs }}. To change it, withdraw that approval first.</p>
+{% if case.approved_amount != case.amount and not case.cleared_at %}<p class="box bad">The amount changed after you approved it. It is now {{ case.amount|rs }}.</p>{% endif %}
+{% endif %}
+{% if case.suspicious %}<p class="box bad">This note contains instructions to a computer. Check who wrote it.</p>{% endif %}
+<dl class="facts">
+  <div><dt>Now</dt><dd>{{ DECISIONS[case.decision] }}</dd></div>
+  {% if case.order_id %}<div><dt>Order</dt><dd>{{ case.order_id }}</dd></div>{% endif %}
+  {% if case.payout_id %}<div><dt>Payout</dt><dd>{{ case.payout_id }}</dd></div>{% endif %}
+  {% if case.line_id %}<div><dt>Report line</dt><dd>{{ case.line_id }}</dd></div>{% endif %}
+  {% if case.week %}<div><dt>Week of</dt><dd>{{ case.week|day }}</dd></div>{% endif %}
+  {% if case.deadline %}<div><dt>Deadline</dt><dd>{{ case.deadline|day }}{% if case.deadline < today %} <strong class="late">Passed</strong>{% endif %}</dd></div>{% endif %}
+  {% if case.note %}<div><dt>Your note</dt><dd>{{ case.note }}</dd></div>{% endif %}
+  {% if case.ai_decision %}<div><dt>AI's reading</dt><dd>{{ {"DISPUTE": "Delivery problem", "ACCEPTED": "Your cafe's mistake"}.get(case.ai_decision, "Not clear who was at fault") }}{% if case.quote %}, because of these words: “{{ case.quote }}”{% endif %}</dd></div>{% endif %}
+  {% if case.english %}<div><dt>AI's English</dt><dd>{{ case.english }}</dd></div>{% endif %}
+</dl>
+{% if choices %}
+<h2>{{ "Your answer" if case.decision in ("ASK_OWNER", "NEEDS_REVIEW") else "Change this" }}</h2>
+<form method="post" class="actions">
+  {% for c in choices %}<button name="choice" value="{{ c }}" class="{{ '' if case.choice == c else 'plain' }}" {% if case.choice == c %}aria-pressed="true"{% endif %}>{{ CHOICES[c] }}</button>{% endfor %}
+  {% if case.choice %}<button name="choice" value="" class="link">Remove my answer</button>{% endif %}
+</form>
+{% endif %}
+{% if history %}
+<h2>History</h2>
+<ul class="history">{% for h in history %}<li>{{ h.action }}<br><small>{{ h.email }}, {{ h.at.strftime("%d %b %Y %H:%M") }}</small></li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}
