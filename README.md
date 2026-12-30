@@ -207,7 +207,7 @@ One person could still use up the day's AI allowance or the 200 places. That wou
 4. Paste the Neon address as `DATABASE_URL` and the new key as `GEMINI_API_KEY`. Never put either in a file here.
 5. Open the `onrender.com` address and click **Start the demo**.
 
-Later pushes to `main` go live only if the GitHub tests pass. Those tests also start the demo with Render's free memory and processor limits: it took about 30 seconds to start, and the AI packages used 139 MB of the 512 MB.
+Later pushes to `main` go live only if the GitHub tests pass. Those tests also start the demo with Render's free memory and processor limits: it was ready in about 14 seconds and used 132 MB of the 512 MB.
 
 ## How it works
 
