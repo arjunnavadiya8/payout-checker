@@ -64,6 +64,22 @@ class OwnerRecord:
 
 
 @dataclass(frozen=True)
+class DiscountOffer:
+    """A discount the cafe agreed to pay for, such as 10% up to Rs 100 from 1 to 21 November."""
+    rate: Decimal
+    first_day: date
+    last_day: date | None = None     # None: still running
+    max_amount: Decimal | None = None
+
+    def covers(self, day: date) -> bool:
+        return self.first_day <= day <= (self.last_day or date.max)
+
+    def discount(self, gross: Decimal) -> Decimal:
+        amount = to_paise(gross * self.rate)
+        return amount if self.max_amount is None else min(amount, self.max_amount)
+
+
+@dataclass(frozen=True)
 class Terms:
     as_of: date
     commission_rate: Decimal
@@ -78,6 +94,7 @@ class Terms:
     platform: str = "[platform name]"
     cafe_name: str = "[cafe name]"
     restaurant_id: str = "[restaurant ID]"
+    discount_offers: tuple[DiscountOffer, ...] | None = None     # None: the owner has not said, so discounts are not checked
 
 
 @dataclass(frozen=True)

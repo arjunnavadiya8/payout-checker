@@ -3,6 +3,7 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from decimal import Decimal
+from functools import partial
 from pathlib import Path as FilePath
 from typing import Annotated
 
@@ -16,7 +17,8 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException as AnyHTTPException
 
 from . import demo, screens, store
-from .loader import DataError
+from .excel import MAX_ROWS
+from .loader import COLUMNS, DataError, as_csv
 from .models import Decision
 from .notes import SetupError
 
@@ -68,11 +70,12 @@ def parse_map(items: list[str]) -> dict[str, str]:
     return {theirs: ours for theirs, _, ours in pairs}
 
 
-def read_file(name: str, upload: UploadFile) -> bytes:
+def read_file(name: str, upload: UploadFile, column_map: dict[str, str], max_rows: int = MAX_ROWS) -> bytes:
+    """An Excel file is kept as CSV, so it is opened only once."""
     content = upload.file.read(MAX_FILE_BYTES + 1)
     if len(content) > MAX_FILE_BYTES:
         raise HTTPException(413, f"{name} is larger than {MAX_FILE_BYTES // 1_000_000} MB.")
-    return content
+    return as_csv(name, content, COLUMNS[name] + list(column_map), max_rows) if name in COLUMNS else content
 
 
 def no_ai():
@@ -92,7 +95,8 @@ def create_app(database_url: str, connect_ai: Callable = no_ai, ai_name: str = "
             yield
 
     app = FastAPI(title="Cafe payout checker", lifespan=start)
-    app.include_router(screens.create_screens(database_url, today, connect_ai, ai_name, connect_agent, read_file, parse_map, is_demo))
+    read = partial(read_file, max_rows=demo.MAX_ROWS) if is_demo else read_file       # stops early on a shared free server
+    app.include_router(screens.create_screens(database_url, today, connect_ai, ai_name, connect_agent, read, parse_map, is_demo))
     app.add_middleware(BodyLimit, limit=demo.MAX_BODY,
                        upload_limit=demo.MAX_UPLOAD + demo.MAX_BODY if is_demo else MAX_UPLOAD_BYTES)
 
@@ -146,10 +150,11 @@ def create_app(database_url: str, connect_ai: Callable = no_ai, ai_name: str = "
                as_of: Annotated[date | None, Form(description="Check as of this date")] = None):
         """Check one set of files and save it. The same files sent twice are saved once."""
         sent = (pos_orders, payout_report, bank_statement, owner_records, contract_terms)
-        files = {name: read_file(name, f) for name, f in zip(store.FILE_NAMES, sent, strict=True)}
         try:
+            renamed = parse_map(column_map)
+            files = {name: read(name, f, renamed) for name, f in zip(store.FILE_NAMES, sent, strict=True)}
             with store.connect(database_url) as db:
-                result = store.save_upload(db, cafe, files, parse_map(column_map), as_of)
+                result = store.save_upload(db, cafe, files, renamed, as_of)
         except DataError as e:
             raise HTTPException(422, str(e).replace("--map ", "column_map=")) from None
         if result["already_saved"]:

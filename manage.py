@@ -79,7 +79,7 @@ def main(argv=None):
     serve = commands.add_parser("serve", help="start the web service")
     serve.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
     serve.add_argument("--demo", action="store_true",
-                       help="public demo behind HTTPS: private sample data for each visitor, uploads off, AI limited")
+                       help="public demo behind HTTPS: private sample data for each visitor, uploads and AI limited")
     serve.add_argument("--ai", choices=["gemini", "groq"], default="gemini", help="used only when the owner asks")
     serve.add_argument("--today", type=date.fromisoformat, help="pretend this is today's date, for the sample data")
     args = p.parse_args(argv)

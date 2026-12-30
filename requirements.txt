@@ -1,3 +1,6 @@
+# Only needed for Excel files. defusedxml makes openpyxl refuse harmful XML
+defusedxml==0.7.1
+openpyxl==3.1.5
 # Only needed for --ai
 google-genai==3.12.0
 groq==1.7.0

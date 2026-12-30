@@ -1,8 +1,8 @@
-import { CheckCircle2, FileUp } from "lucide-react";
+import { CheckCircle2, FileUp, Plus, X } from "lucide-react";
 import { type FormEvent, useContext, useState } from "react";
 import { useNavigate } from "react-router";
 import { post, Refusal, useData } from "../api";
-import { CONTRACT, type FileName, fromTerms, guess, toTerms } from "../files";
+import { CONTRACT, type Discounts, type FileName, fromOffers, fromTerms, guess, NEW_OFFER, type Offer, toTerms } from "../files";
 import type { UploadInfo } from "../types";
 import { Box, Button, Loading, MeContext, Page, Problem, useAction, useGo, useMe, useToday } from "../ui";
 
@@ -43,6 +43,7 @@ function UploadForm({ info }: { info: UploadInfo }) {
   const { busy, error, setError, run } = useAction();
   const [files, setFiles] = useState<Partial<Record<FileName, File>>>({});
   const [contract, setContract] = useState(() => fromTerms(info.terms));
+  const [discounts, setDiscounts] = useState(() => fromOffers(info.terms));
   const [asOf, setAsOf] = useState(today);
   const [agreed, setAgreed] = useState(false);
   const [over, setOver] = useState(false);
@@ -67,7 +68,7 @@ function UploadForm({ info }: { info: UploadInfo }) {
     if (info.max_bytes && Object.values(files).reduce((sum, f) => sum + f.size, 0) > info.max_bytes)
       return setError(`These files are larger than ${info.max_bytes / 1_000_000} MB together, which is the demo's limit. Try one month.`);
     void run("upload", async () => {
-      const terms = files.contract_terms ?? new File([JSON.stringify(toTerms(contract, asOf, info.terms))], "contract_terms.json");
+      const terms = files.contract_terms ?? new File([JSON.stringify(toTerms(contract, asOf, info.terms, discounts))], "contract_terms.json");
       try {
         await go("/upload", { ...files, contract_terms: terms, as_of: asOf, column_map: Object.entries(map).filter(([, theirs]) => theirs).map(([ours, theirs]) => `${theirs}=${ours}`) });
       } catch (e) {
@@ -100,15 +101,15 @@ function UploadForm({ info }: { info: UploadInfo }) {
           <h2>1. Your files</h2>
           <label onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files); }}
             className={`mt-4 flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 border-dashed px-4 py-8 text-center has-focus-visible:outline-3 has-focus-visible:outline-[#e0a100] ${over ? "border-brand bg-mint" : "border-[#8a9690] hover:border-brand hover:bg-page"}`}>
-            <FileUp className="text-brand" size={32} aria-hidden /><span className="font-semibold">Drop all your files here, or click to choose them</span><span className="text-soft">CSV files. From Excel, use “Save as” and choose CSV.</span>
-            <input type="file" multiple accept=".csv,.json" className="sr-only" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
+            <FileUp className="text-brand" size={32} aria-hidden /><span className="font-semibold">Drop all your files here, or click to choose them</span><span className="text-soft">Excel (.xlsx) or CSV files</span>
+            <input type="file" multiple accept=".csv,.xlsx,.xls,.json" className="sr-only" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
           </label>
-          {unknownFiles.length > 0 && <div className="mt-4"><Box kind="warn">Could not tell what this is: {unknownFiles.join(", ")}. If it is a CSV file, choose it in the right place below.</Box></div>}
+          {unknownFiles.length > 0 && <div className="mt-4"><Box kind="warn">Could not tell what this is: {unknownFiles.join(", ")}. If it is an Excel or CSV file, choose it in the right place below.</Box></div>}
           <ul className="mt-4 grid gap-3 sm:grid-cols-2">{FILES.map(({ name, label, hint, optional }) => (
             <li key={name}><label className={`flex h-full cursor-pointer items-center gap-3 rounded-xl border p-4 has-focus-visible:outline-3 has-focus-visible:outline-[#e0a100] ${files[name] ? "border-brand bg-mint" : "border-line hover:border-brand"}`}>
               <span className="min-w-0 flex-1"><span className="block font-semibold">{label}{optional && <span className="font-normal text-soft"> (optional)</span>}</span><span className="block truncate text-sm text-soft">{files[name]?.name ?? hint}</span></span>
               {files[name] ? <CheckCircle2 className="shrink-0 text-brand" aria-label="Added" /> : <span className="link text-sm">Choose</span>}
-              <input type="file" accept=".csv" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setFiles({ ...files, [name]: f }); setError(""); if (name === "payout_report") { setMap({}); setMatch(undefined); } } e.target.value = ""; }} />
+              <input type="file" accept=".csv,.xlsx,.xls" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setFiles({ ...files, [name]: f }); setError(""); if (name === "payout_report") { setMap({}); setMatch(undefined); } } e.target.value = ""; }} />
             </label></li>))}</ul>
         </section>
         <section className="card">
@@ -122,7 +123,8 @@ function UploadForm({ info }: { info: UploadInfo }) {
               <label className="label">Cafe name<input className="field" maxLength={100} value={contract.cafe_name} onChange={(e) => text("cafe_name", e.target.value)} /></label>
               <label className="label">Delivery app<input className="field" maxLength={100} value={contract.platform} onChange={(e) => text("platform", e.target.value)} /></label>
               <label className="label">Your restaurant ID<input className="field" maxLength={100} value={contract.restaurant_id} onChange={(e) => text("restaurant_id", e.target.value)} /></label>
-            </div></>}
+            </div>
+            <DiscountQuestion value={discounts} onChange={setDiscounts} /></>}
         </section>
         <section className="card space-y-5">
           <label className="label sm:max-w-sm">Check as of<span className="hint">Payouts due after this date are not treated as missing.</span><input type="date" className="field" required value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
@@ -132,5 +134,33 @@ function UploadForm({ info }: { info: UploadInfo }) {
         </section>
       </form>
     </Page>
+  );
+}
+
+const ANSWERS = [["some", "I agreed to these"], ["none", "I did not agree to any"], ["skip", "Not sure, do not check discounts"]] as const;
+
+function DiscountQuestion({ value, onChange }: { value: Discounts; onChange: (value: Discounts) => void }) {
+  const { answer, offers } = value;
+  const edit = (n: number, change: Partial<Offer>) => onChange({ answer, offers: offers.map((o, i) => (i === n ? { ...o, ...change } : o)) });
+  return (
+    <fieldset className="mt-6 border-t border-line pt-5">
+      <legend className="float-left w-full font-semibold">Which discounts did you agree to pay for?</legend>
+      <p className="clear-both text-soft">The app may run others, or keep one on after it should end. This finds them.</p>
+      <div className="mt-3 flex flex-col gap-x-6 gap-y-3 sm:flex-row sm:flex-wrap">{ANSWERS.map(([name, label]) => (
+        <label key={name} className="flex items-center gap-2"><input type="radio" name="discounts" className="size-5 shrink-0 accent-brand" checked={answer === name}
+          onChange={() => onChange({ answer: name, offers: name === "some" && !offers.length ? [NEW_OFFER] : offers })} />{label}</label>))}</div>
+      {answer === "some" && <div className="mt-4 space-y-4">
+        {offers.map((o, n) => (
+          <div key={n} role="group" aria-label={`Discount ${n + 1}`} className="grid gap-4 rounded-xl border border-line p-4 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="label">Your share, %<input className="field" required inputMode="decimal" pattern="100|\d{1,2}(\.\d{1,4})?" title="A percentage, such as 10" value={o.percent} onChange={(e) => edit(n, { percent: e.target.value })} /></label>
+            <label className="label">Up to, ₹ per order<input className="field" inputMode="decimal" pattern="\d{1,5}(\.\d{1,2})?" title="An amount, such as 100" placeholder="No limit" value={o.max} onChange={(e) => edit(n, { max: e.target.value })} /></label>
+            <label className="label">First day<input type="date" className="field" required value={o.from} onChange={(e) => edit(n, { from: e.target.value })} /></label>
+            <label className="label">Last day<input type="date" className="field" min={o.from} value={o.to} onChange={(e) => edit(n, { to: e.target.value })} /></label>
+            {offers.length > 1 && <button type="button" className="link flex items-center gap-1 justify-self-start" onClick={() => onChange({ answer, offers: offers.filter((_, i) => i !== n) })}><X size={16} aria-hidden />Remove discount {n + 1}</button>}
+          </div>))}
+        <p className="text-sm text-soft">Enter only the part you pay, not the app's part. For a flat ₹50 off, enter 100% up to ₹50. Leave the last day empty if it is still running.</p>
+        <button type="button" className="link flex items-center gap-1" onClick={() => onChange({ answer, offers: [...offers, NEW_OFFER] })}><Plus size={16} aria-hidden />Add another discount</button>
+      </div>}
+    </fieldset>
   );
 }

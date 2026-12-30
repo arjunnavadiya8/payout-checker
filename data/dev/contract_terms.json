@@ -15,5 +15,12 @@
   "rounding_tolerance_inr": "1.00",
   "refund_rule": "Restaurant pays only when the restaurant is at fault",
   "cancellation_rule": "Cancelled orders are not paid and not charged",
+  "discount_offers": [
+    {
+      "rate": "0.10",
+      "from": "2026-11-01",
+      "to": "2026-11-21"
+    }
+  ],
   "ads_rule": "Ads need a recorded owner approval; approved amount includes GST"
 }

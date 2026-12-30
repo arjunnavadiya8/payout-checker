@@ -1,7 +1,7 @@
 """The LangGraph reply investigator: its lookups, checks on the AI, pausing, and the website around it."""
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -78,6 +78,9 @@ def test_line_payout_and_contract_facts():
         "Our bank received Rs 36,398.40 for PO41-1 on 2026-11-11."]
     assert facts("look_up_payout", "PO41") == ["We have no payout report PO41."]
     assert "commission 22%, collection fee 2%, GST on those fees 18%, TDS 0.1%" in facts("contract_terms")[0]
+    assert facts("contract_terms")[1].startswith("Discounts we agreed to pay for: 10% from 2026-11-01 to 2026-11-21. We have no record")
+    not_said = replace(DATA, terms=replace(DATA.terms, discount_offers=None))
+    assert not any("Discounts" in f for f in facts("contract_terms", records=Records([not_said])))
 
 
 def test_reference_facts_and_private_notes():

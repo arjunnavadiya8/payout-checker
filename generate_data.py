@@ -36,6 +36,7 @@ TERMS = {
     "rounding_tolerance_inr": "1.00",
     "refund_rule": "Restaurant pays only when the restaurant is at fault",
     "cancellation_rule": "Cancelled orders are not paid and not charged",
+    "discount_offers": [{"rate": "0.10", "from": "2026-11-01", "to": "2026-11-21"}],   # the platform keeps it on for longer
     "ads_rule": "Ads need a recorded owner approval; approved amount includes GST",
 }
 
@@ -138,6 +139,7 @@ def build(split, seed):
     def cyc(o):
         return cycle_of(datetime.fromisoformat(o["order_time"]).date())
 
+    day_of = {o["order_id"]: datetime.fromisoformat(o["order_time"]).date() for o in orders}
     paid = [o for o in orders if cyc(o) < 4]
     pick = rng.sample(paid, 45)     # no order carries two planted cases
     take = lambda n: [pick.pop() for _ in range(n)]
@@ -248,6 +250,15 @@ def build(split, seed):
         r = line(c, "ADJUSTMENT", text="Other adjustment", adjustment=-amt, net_amount=-amt)
         answer("UNEXPLAINED_DEDUCTION", "NEED_INFO", amt, "No order or reference; ask the platform for details",
                line_id=r["line_id"], payout_id=r["payout_id"], cycle=c)
+
+    # --- the 10% discount was agreed only until 21 Nov, but the platform kept it on
+    offer = TERMS["discount_offers"][0]
+    late = [r for r in lines if r["row_type"] == "ORDER" and r["restaurant_discount"] > 1 and cycle_of(day_of[r["order_id"]]) == 3]
+    assert all(day_of[r["order_id"]] <= date.fromisoformat(offer["to"]) or r in late for r in lines
+               if r["row_type"] == "ORDER" and r["restaurant_discount"] > 1)
+    answer("UNAPPROVED_DISCOUNT", "ASK_OWNER",
+           sum(fees(r["gross_amount"], 0)[4] - fees(r["gross_amount"], r["restaurant_discount"])[4] for r in late),
+           f"{len(late)} orders discounted after the agreed offer ended", payout_id=f"PO{seed}-4", cycle=3)
 
     # --- not due yet
     pending = [o for o in orders if cyc(o) == 4]

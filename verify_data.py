@@ -45,7 +45,8 @@ def check(split):
     settled = {r["order_id"]: r for r in report if r["row_type"] == "ORDER"}
     last_cycle_end = max(r["cycle_end"] for r in report)
 
-    pending = D(0)
+    pending, unagreed = D(0), defaultdict(D)
+    [offer] = t["discount_offers"]
     for oid, o in pos_by_id.items():
         if o["status"] == "CANCELLED":
             assert oid not in settled, f"cancelled order {oid} was paid"
@@ -58,9 +59,14 @@ def check(split):
             assert (r["gross_amount"], r["restaurant_discount"]) == (o["gross_amount"], o["restaurant_discount"])
             assert r["cycle_start"] <= o["order_time"][:10] <= r["cycle_end"]
             diff = expected_net(o) - D(r["net_amount"])
+            if D(o["restaurant_discount"]) > tol:
+                assert D(o["restaurant_discount"]) == rnd(D(o["gross_amount"]) * D(offer["rate"]))
+                if not offer["from"] <= o["order_time"][:10] <= offer["to"]:
+                    unagreed[r["payout_id"]] += expected_net(o | {"restaurant_discount": "0"}) - expected_net(o)
             if diff > tol:
                 found.add(("COMMISSION_OVERCHARGE", r["line_id"], diff))
     found.add(("NOT_DUE_YET", "", pending))
+    found |= {("UNAPPROVED_DISCOUNT", payout_id, cost) for payout_id, cost in unagreed.items()}
 
     approvals = {r["reference"]: D(r["approved_amount"]) for r in records if r["record_type"] == "AD_APPROVAL"}
     notes = {r["reference"]: r["order_id"] for r in records if r["record_type"] == "COMPLAINT_NOTE"}
@@ -103,7 +109,8 @@ def check(split):
         if kind in NOTE_TYPES or kind in ("VALID_REFUND", "TWO_SEPARATE_REFUNDS"):
             note_keys.add(k["line_id"])
         elif k["expected_decision"] != "NO_FLAG":
-            where = {"MISSING_ORDER": k["order_id"], "NOT_DUE_YET": "", "BANK_SHORT_CREDIT": k["payout_id"]}.get(kind, k["line_id"])
+            where = {"MISSING_ORDER": k["order_id"], "NOT_DUE_YET": "", "BANK_SHORT_CREDIT": k["payout_id"],
+                     "UNAPPROVED_DISCOUNT": k["payout_id"]}.get(kind, k["line_id"])
             want.add((kind, where, D(k["expected_amount"])))
     assert found == want, f"{split}: not in key {found - want}; not in data {want - found}"
     assert note_keys == notes_to_read, f"{split}: complaint notes and key differ"

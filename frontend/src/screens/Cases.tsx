@@ -75,7 +75,7 @@ export function Cases() {
                 <div className="min-w-0"><h2><Link className="hover:underline" to={`/cases/${c.id}`}>{c.title}</Link></h2><p className="text-sm text-soft">{about(c)}</p></div>
                 <Money of={c.approved_amount ?? c.amount} className="text-lg" />
               </div>
-              <p className="mt-2 max-w-3xl">{readable(c.explanation)}</p>
+              <p className="mt-2 line-clamp-3 max-w-3xl">{readable(c.explanation)}</p>
               {c.note && !c.explanation.includes(c.note) && <p className="mt-2 border-l-4 border-line pl-3 text-soft">Your note: “{c.note}”</p>}
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 {group.name === "answer" ? <Choices c={c} busy={busy} answer={answer} /> : <Link className="link" to={`/cases/${c.id}`}>See details</Link>}

@@ -171,7 +171,7 @@ def test_upload_page_shows_results_and_errors(new_owner):
     assert r.status_code == 422 and r.json() == {
         "error": "payout_report.csv: missing column: commission. Unrecognised column: comm_amt.",
         "file": "payout_report.csv", "missing": ["commission"], "unknown": ["comm_amt"]}
-    assert "33 new cases" in o.upload(renamed, column_map="comm_amt=commission").json()["notice"]
+    assert "34 new cases" in o.upload(renamed, column_map="comm_amt=commission").json()["notice"]
     assert o.web.get("/upload").json()["terms"]["commission_rate"] == "0.22"       # filled in for next time
     assert "nothing changed" in o.upload(renamed, column_map="comm_amt=commission").text
 

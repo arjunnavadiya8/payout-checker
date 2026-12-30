@@ -9,8 +9,10 @@ import pytest
 import manage
 from payout_checker import store
 from payout_checker.checks import run_checks
-from payout_checker.loader import load
+from payout_checker.excel import OLD_EXCEL
+from payout_checker.loader import COLUMNS, load
 from payout_checker.web import MAX_FILE_BYTES
+from tests.test_excel import from_csv
 
 DATA = Path(__file__).parent.parent / "data"
 DEV = {name: (DATA / "dev" / name).read_bytes() for name in store.FILE_NAMES}
@@ -62,7 +64,7 @@ def test_saved_cases_equal_the_checker_findings(cafe, url):
     r = cafe.send()
     assert r.status_code == 201
     assert {k: r.json()[k] for k in ("already_saved", "cases_found", "new", "cleared")} == {
-        "already_saved": False, "cases_found": 33, "new": 33, "cleared": 0}
+        "already_saved": False, "cases_found": 34, "new": 34, "cleared": 0}
     with store.connect(url) as db:
         saved = store.list_cases(db, store.cafe_for_key(db, cafe.key))
         kept = {f["name"]: bytes(f["content"]) for f in db.execute(
@@ -90,15 +92,15 @@ def test_same_files_twice_are_saved_once(cafe):
     first = cafe.send().json()
     again = cafe.send()
     assert again.status_code == 200
-    assert again.json() == {"upload_id": first["upload_id"], "already_saved": True, "cases_found": 33, "new": 0, "cleared": 0}
-    assert len(cafe.get("/api/uploads").json()) == 1 and len(cafe.cases()) == 33
+    assert again.json() == {"upload_id": first["upload_id"], "already_saved": True, "cases_found": 34, "new": 0, "cleared": 0}
+    assert len(cafe.get("/api/uploads").json()) == 1 and len(cafe.cases()) == 34
 
 
 def test_same_files_sent_at_the_same_moment_are_saved_once(cafe):
     with ThreadPoolExecutor(4) as pool:
         codes = sorted(r.status_code for r in pool.map(lambda _: cafe.send(), range(4)))
     assert codes == [200, 200, 200, 201]
-    assert len(cafe.get("/api/uploads").json()) == 1 and len(cafe.cases()) == 33
+    assert len(cafe.get("/api/uploads").json()) == 1 and len(cafe.cases()) == 34
 
 
 def test_corrected_files_update_clear_and_reopen_cases(cafe):
@@ -122,7 +124,7 @@ def test_another_month_leaves_earlier_cases_open(cafe):
     before = {c["id"] for c in cafe.cases() if c["payout_id"]}
     result = cafe.send(HOLDOUT).json()
     assert before <= {c["id"] for c in cafe.cases()}
-    assert result["new"] == 32      # the shared unpaid week is one case, not two
+    assert result["new"] == 33      # the shared unpaid week is one case, not two
 
 
 def test_week_not_due_becomes_missing_report(cafe):
@@ -143,7 +145,7 @@ def test_a_cafe_sees_only_its_own_data(new_cafe):
     assert owner.get(f"/api/cases/{case['id']}").json() == case
     assert other.get(f"/api/cases/{case['id']}").status_code == 404
     assert other.cases() == [] and other.cases(cleared=True) == [] and other.get("/api/uploads").json() == []
-    assert other.send().json()["new"] == 33     # the same files are new for this cafe
+    assert other.send().json()["new"] == 34     # the same files are new for this cafe
     assert owner.get(f"/api/cases/{case['id']}").json() == case
 
 
@@ -162,7 +164,7 @@ def test_renamed_column(cafe):
     files = DEV | {"payout_report.csv": (DATA / "broken" / "payout_report_renamed_column.csv").read_bytes()}
     r = cafe.send(files)
     assert r.status_code == 422 and "column_map=comm_amt=commission" in r.json()["detail"]
-    assert cafe.send(files, column_map="comm_amt=commission").json()["cases_found"] == 33
+    assert cafe.send(files, column_map="comm_amt=commission").json()["cases_found"] == 34
     assert cafe.send(column_map="nonsense").status_code == 422
     assert cafe.send(column_map="", as_of="").status_code == 201      # the /docs page sends blanks
 
@@ -187,6 +189,17 @@ def test_missing_and_oversized_files(cafe):
     assert cafe.get("/api/uploads").json() == []
 
 
+def test_excel_files_give_the_same_cases(new_cafe):
+    in_excel = {n: from_csv(b) if n in COLUMNS else b for n, b in DEV.items()}
+    one, two = new_cafe(), new_cafe()
+    assert one.send().status_code == two.send(in_excel).status_code == 201
+    plain = lambda c: [{k: v for k, v in case.items() if "id" not in k or k.startswith(("order", "line", "payout"))} for case in c.cases()]
+    assert plain(one) == plain(two) and len(plain(one)) == 34
+    assert two.send(in_excel).json()["already_saved"]
+    old = two.send(DEV | {"bank_statement.csv": OLD_EXCEL + b"..."})
+    assert old.status_code == 422 and "old Excel file" in old.json()["detail"]
+
+
 def test_failure_part_way_saves_nothing(cafe, url, monkeypatch):
     real = store.run_checks
     monkeypatch.setattr(store, "run_checks", lambda data: [
@@ -207,7 +220,7 @@ def test_database_refuses_a_case_pointing_at_another_cafes_upload(new_cafe, url)
 def test_migrate_twice_is_safe(client, cafe, url):
     cafe.send()
     store.migrate(url)
-    assert len(cafe.cases()) == 33
+    assert len(cafe.cases()) == 34
 
 
 def test_address_from_settings(tmp_path, monkeypatch):

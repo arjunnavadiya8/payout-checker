@@ -69,7 +69,7 @@ def same_site(request: Request) -> None:
 
 
 def create_screens(url: str, today: Callable[[], date], connect_ai: Callable[[], tuple[Ask, str, int]], ai_name: str,
-                   connect_agent: Callable, read_file: Callable[[str, UploadFile], bytes],
+                   connect_agent: Callable, read_file: Callable[[str, UploadFile, dict[str, str]], bytes],
                    parse_map: Callable[[list[str]], dict[str, str]], is_demo: bool = False) -> APIRouter:
     router = APIRouter(prefix="/app", include_in_schema=False, dependencies=[Depends(same_site)])
 
@@ -195,12 +195,13 @@ def create_screens(url: str, today: Callable[[], date], connect_ai: Callable[[],
             raise HTTPException(409, "This copy holds the sample month. Start an empty copy to check your own files.")
         sent = {"pos_orders.csv": pos_orders, "payout_report.csv": payout_report, "bank_statement.csv": bank_statement,
                 "owner_records.csv": owner_records, "contract_terms.json": contract_terms}
-        files = {name: read_file(name, f) if f else NO_RECORDS for name, f in sent.items()}
         try:
+            renamed = parse_map(column_map)
+            files = {name: read_file(name, f, renamed) if f else NO_RECORDS for name, f in sent.items()}
             with store.connect(url) as db:
                 if is_demo:
                     demo.check_upload(db, user["cafe_id"], files)
-                result = store.save_upload(db, user["cafe_id"], files, parse_map(column_map), as_of or user["today"])
+                result = store.save_upload(db, user["cafe_id"], files, renamed, as_of or user["today"])
         except DataError as e:
             return send({"error": str(e).split(" If it holds the same data, add: --map ")[0],
                          "missing": getattr(e, "missing", []), "unknown": getattr(e, "unknown", []),

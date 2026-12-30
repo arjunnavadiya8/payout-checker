@@ -142,5 +142,23 @@
   "reply": "This is the packaging material charge that you agreed to.",
   "settled_in": "",
   "owner_says": "I never agreed to any packaging charge"
+ },
+ {
+  "case_type": "UNAPPROVED_DISCOUNT",
+  "order_id": "",
+  "line_id": "",
+  "expected": "CHALLENGE",
+  "reply": "This offer was extended to the end of November with the restaurant's consent.",
+  "settled_in": "",
+  "owner_says": "No. Nobody asked me about extending it."
+ },
+ {
+  "case_type": "UNAPPROVED_DISCOUNT",
+  "order_id": "",
+  "line_id": "",
+  "expected": "ACCEPT",
+  "reply": "The restaurant owner confirmed by phone on 20 November that this offer should continue until 30 November.",
+  "settled_in": "",
+  "owner_says": "Yes, I remember that call. I told them to keep the offer on until 30 November."
  }
 ]

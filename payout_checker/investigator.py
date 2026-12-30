@@ -74,7 +74,7 @@ class look_up_line(BaseModel):
 
 
 class contract_terms(BaseModel):
-    """The rates and time limits the cafe agreed to."""
+    """The rates, discount offers and time limits the cafe agreed to."""
 
 
 class ask_owner(BaseModel):
@@ -180,6 +180,10 @@ class Records:
         rate = lambda r: f"{(r * 100).normalize():f}%"
         yield (f"Our contract: commission {rate(t.commission_rate)}, collection fee {rate(t.collection_fee_rate)}, "
                f"GST on those fees {rate(t.gst_on_fees_rate)}, TDS {rate(t.tds_rate)}. It lists no other fee."), False
+        if t.discount_offers is not None:
+            offers = [f"{rate(o.rate)}{f' up to {rupees(o.max_amount)} per order' if o.max_amount else ''} from {o.first_day}"
+                      f"{f' to {o.last_day}' if o.last_day else ', still running'}" for o in t.discount_offers]
+            yield f"Discounts we agreed to pay for: {'; '.join(offers) or 'none'}. We have no record of any other or of an extension.", False
         yield f"Our contract allows disputes for {t.dispute_window_days} days after the payout date.", False
 
 

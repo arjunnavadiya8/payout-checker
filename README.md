@@ -23,12 +23,13 @@ This is the project's single document.
 | 7 | Track deadlines, replies and money recovered | **Built** |
 | 8 | LangGraph agent checks a platform's refusal against the records | **Built** |
 | 9 | React website, with uploads in the public demo | **Built** |
+| 10 | Check discounts against the offers the owner agreed to; read Excel files | **Built** |
 
 It runs from the command line, or as a website with a login. It never sends anything to a platform.
 
 ## Quick start
 
-You need Python 3.11 or newer. Steps 1-3 need no other packages. The AI step and the tests do; see [Using the AI](#using-the-ai).
+You need Python 3.11 or newer. Steps 1-3 need no other packages for CSV files. Excel files, the AI step and the tests do; see [Using the AI](#using-the-ai).
 
 ```
 python -m payout_checker data/dev
@@ -110,7 +111,7 @@ The first two commands build the website. Run them again after changing anything
 | Screen | What the owner does there |
 |---|---|
 | Overview | See money found and what to do next; let AI read the complaint notes |
-| Upload | Drop in the files for a month and type the contract's rates. If the payout report uses other column names, match them from a list |
+| Upload | Drop in the Excel or CSV files for a month, then type the contract's rates and the discounts agreed to. If the payout report uses other column names, match them from a list |
 | Cases | See each problem and choose: claim it, ask the platform to explain, or do not claim |
 | Messages | Edit, approve or reject one message per payout. After sending it, record the reply and the money |
 
@@ -309,7 +310,7 @@ Unlike the note reading in step 4, this step **does send amounts** to the AI ser
 
 ## Input files
 
-All five go in one folder. `contract_terms.json` can also hold `platform`, `cafe_name` and `restaurant_id` for the messages; without them, the draft shows blanks to fill in. Dates must look like `2026-11-30`. Amounts may include commas or a rupee sign.
+All five go in one folder. The first four can be Excel (`.xlsx`) or CSV. In Excel files, the sheet and row holding the column names are found automatically, so a title above them is fine; the upload is stored as CSV. Old `.xls` files, files with a password and more than 20,000 rows are refused with a reason. `contract_terms.json` can also hold `platform`, `cafe_name` and `restaurant_id` for the messages; without them, the draft shows blanks to fill in. Dates must look like `2026-11-30`. Amounts may include commas or a rupee sign.
 
 | File | Contents | Columns used |
 |---|---|---|
@@ -317,7 +318,15 @@ All five go in one folder. `contract_terms.json` can also hold `platform`, `cafe
 | `payout_report.csv` | What the platform paid and deducted | `line_id`, `payout_id`, `cycle_start`, `payout_date`, `row_type`, `order_id`, `reference`, `description`, `gross_amount`, `restaurant_discount`, `commission`, `collection_fee`, `gst_on_fees`, `tds`, `adjustment`, `net_amount` |
 | `bank_statement.csv` | What reached the bank | `date`, `narration`, `credit` |
 | `owner_records.csv` | Ad approvals and complaint notes | `record_type`, `reference`, `approved_amount`, `note` |
-| `contract_terms.json` | Agreed rates, dates and rules | All except the descriptive `*_rule` entries |
+| `contract_terms.json` | Agreed rates, discounts, dates and rules | All except the descriptive `*_rule` entries |
+
+**Discounts agreed to** go in `contract_terms.json`. The website's form writes this for the owner.
+
+```json
+"discount_offers": [{"rate": "0.10", "max_amount": "100", "from": "2026-11-01", "to": "2026-11-21"}]
+```
+
+`rate` is the cafe's own share. `max_amount` (per order) and `to` are optional. A flat Rs 50 off is rate `1` with `max_amount` `50`. An empty list means the owner agreed to none. If the entry is left out, discounts are **not checked**.
 
 ## What it checks
 
@@ -336,6 +345,8 @@ All five go in one folder. `contract_terms.json` can also hold `platform`, `cafe
 | `ORDER_LISTED_TWICE` | ASK_OWNER | One order is settled on two lines |
 | `CHARGED_FOR_CANCELLED` | DISPUTE | Money was taken for a cancelled order |
 | `CANCELLED_BUT_PAID` | ASK_OWNER | A cancelled order was paid |
+| `UNAPPROVED_DISCOUNT` | ASK_OWNER | Orders had a discount on days with no agreed offer. One finding per payout, naming every order |
+| `DISCOUNT_OVER_APPROVAL` | DISPUTE | Orders had a bigger discount than the offer that day |
 | `DUPLICATE_REFUND` | DISPUTE | Same complaint, order and amount deducted again |
 | `COMPLAINT_REFUND` | NEEDS_REVIEW | Fault depends on the written note. With `--ai`: DISPUTE, ACCEPTED or ASK_OWNER |
 | `UNAPPROVED_AD` | ASK_OWNER | No approval on record |
@@ -347,12 +358,15 @@ All five go in one folder. `contract_terms.json` can also hold `platform`, `cafe
 
 Differences up to `rounding_tolerance_inr` (Rs 1) are ignored individually.
 
+A discount claim is what the cafe lost **after fees**, not the whole discount: a Rs 50 discount on a Rs 500 order costs it Rs 35.79, because fees are lower on the smaller amount.
+
 ## Code guide
 
 | File | Job |
 |---|---|
 | `payout_checker/models.py` | Defines orders, payout lines, terms and findings |
 | `payout_checker/loader.py` | Step 1: reads files and explains errors |
+| `payout_checker/excel.py` | Turns an Excel sheet into the CSV that the loader reads |
 | `payout_checker/checks.py` | Steps 2 and 3: one function per comparison |
 | `payout_checker/__main__.py` | Command line, summary and CSV output |
 | `payout_checker/notes.py` | Step 4: the question, quote check, decision rules and saved answers |
@@ -379,6 +393,7 @@ Differences up to `rounding_tolerance_inr` (Rs 1) are ignored individually.
 | `generate_data.py`, `verify_data.py` | Create the sample data and check it independently |
 | `tests/test_checks.py` | Each rule, with amounts worked out by hand |
 | `tests/test_files.py` | File errors, output and the full dev month |
+| `tests/test_excel.py` | Excel gives the same result as CSV; damaged and oversized files |
 | `tests/test_notes.py` | The AI step's rules, with a stand-in AI |
 | `tests/test_drafts.py` | Messages, review sheet and translation checks |
 | `tests/test_services.py` | The Google and Groq SDKs against a local server, the `--ai` command and the accuracy script |
@@ -403,6 +418,9 @@ Differences up to `rounding_tolerance_inr` (Rs 1) are ignored individually.
 - **Decimal, not float.** Floats cannot store many paise amounts exactly.
 - **Stop on bad input.** Skipping a bad row could hide missing money.
 - **Column names are never guessed.** The user confirms a renamed column with `--map`.
+- **Discounts are checked only when the owner says what they agreed to.** Otherwise every offer would look like a wrong charge.
+- **Excel is turned into CSV once, at upload.** Every later step then works the same for both.
+- **Long IDs damaged by Excel are refused.** Excel keeps only 15 digits, so different orders could look the same and create false claims.
 - **Small differences are also added up.** Otherwise a platform could overcharge by 50 paise on every order unnoticed.
 - **A missing week is one finding.** Over 100 separate disputes would hide the real cause.
 - **Repeated rows are ignored only if identical.** The same ID with different details is an error.
@@ -428,7 +446,7 @@ Differences up to `rounding_tolerance_inr` (Rs 1) are ignored individually.
 | `data/broken/` | Dev payout report with a renamed or missing column |
 | `answer_keys/` | Expected result for each planted case. **The app must never read this folder** |
 
-Each month has 500 orders and 52 labelled cases. To recreate and check it:
+Each month has 500 orders and 53 labelled cases. To recreate and check it:
 
 ```
 python generate_data.py
@@ -448,6 +466,7 @@ python verify_data.py
 | Same, with hidden instructions in the note | 1 | DISPUTE |
 | Refund with unclear fault (note) | 2 | ASK_OWNER |
 | Ad with no approval | 2 | ASK_OWNER |
+| Discount kept on after the agreed offer ended | 1 | ASK_OWNER |
 | Deduction with no reference | 2 | NEED_INFO |
 | Payout not due | 1 | PENDING |
 | Valid refund (note) | 6 | Not a problem |
@@ -465,12 +484,12 @@ Measured on 30 December 2026:
 
 | Check | Dev | Holdout |
 |---|---:|---:|
-| Rule-based cases correct, including exact amounts | 38 of 38 | 38 of 38 |
+| Rule-based cases correct, including exact amounts | 39 of 39 | 39 of 39 |
 | Complaint notes passed on for review | 14 of 14 | 14 of 14 |
 | False alarms | 0 | 0 |
 
-- **Automated tests:** 296 pass, including 10 in a real browser, plus 5 for the website's own logic.
-- **Do the tests catch bugs?** Seventy bugs were added on purpose: eight in steps 1-3, six in step 4, six in step 5, nine in saving, twelve in the screens, ten in tracking, twelve in the investigator and seven in the demo. The first tests missed five; every one is now caught.
+- **Automated tests:** 325 pass, including 10 in a real browser, plus 5 for the website's own logic.
+- **Do the tests catch bugs?** Eighty-seven bugs were added on purpose: eight in steps 1-3, seventeen in the discount check and Excel reading, six in step 4, six in step 5, nine in saving, twelve in the screens, ten in tracking, twelve in the investigator and seven in the demo. The first tests missed seven; every one is now caught.
 
 **Complaint notes, real AI services** (14 notes per month):
 
@@ -486,11 +505,11 @@ Measured on 30 December 2026:
 - **What Groq got wrong:** it read "Nobody checked at that time" as the cafe's fault. The instructions were not changed afterwards, because tuning on the holdout would spoil it.
 - **Gemini is the default** because it was right more often on the holdout and is faster here. One note's difference is weak evidence.
 - **Do not claim 100% accuracy.** There are only 28 different notes, all simulated. Repeating a run tests consistency; it does not add evidence.
-- **Full run:** with Gemini, all 52 dev cases match the answer key: 18 disputes worth Rs 4,324.19.
+- **Full run:** with Gemini, before the discount check was added, all 52 dev cases matched the answer key: 18 disputes worth Rs 4,324.19.
 - **Website:** the dev month was uploaded, read by Gemini and one message approved in a real browser. The totals match the command line, and pages fit a phone's width.
 - **Tracking:** a claim was followed from sending to a part payment in a real browser, on a database upgraded from step 6 with an approval already in it.
 - **Drafts:** a test confirms that every amount and order number in the rule-based messages comes from the findings. Gemini translated two Hinglish quotes across both months, and both kept their meaning.
-- **Holdout use:** it was scored once, after the rules were finished, and no rule changed afterwards.
+- **Holdout use:** it was scored once, after the rules were finished. The discount check and its one planted case were added later; the other results did not change.
 
 These results show the logic is right for the errors that were planted. They do not show how it performs on a real cafe's files.
 
@@ -500,10 +519,11 @@ These results show the logic is right for the errors that were planted. They do 
 |---|---|---:|---:|
 | Dev, first instructions | 12 of 16 | 0 | $0.0223 |
 | Dev, final | 16, 16, 16, 16, 16 of 16 | 0 | $0.1026 |
+| Dev, with two discount refusals added | 17, 18, 18, 18, 18 of 18 | 0 | $0.1193 |
 | **Holdout**, scored once after the instructions were final | 15, 15, 15, 15, 15 of 15 | 0 | $0.1023 |
 
 - **What was fixed on dev:** it doubted clear records when the owner could not confirm them, accepted a refund that the note blamed on the rider, and accepted a double deduction because the cafe had admitted the first one. One "wrong" answer was a mistake in the test data that the AI had noticed.
-- **Do not read this as 100% accuracy.** There are 31 different replies, written by the same author as the instructions. Real replies will be vaguer.
+- **Do not read this as 100% accuracy.** There are 33 different replies, written by the same author as the instructions. Real replies will be vaguer.
 - **Groq** got 1 of 2 trial replies right, so it has not been measured properly. Use Gemini for this step.
 - To measure it: `.venv\Scripts\python evaluate_replies.py dev`. Use `dev` while changing the instructions; the holdout is now spent for tuning.
 
@@ -563,6 +583,9 @@ Move on when calculations match the hand check and at least 9 in 10 flags are ge
 - The original files, including owner notes, are not encrypted by the app, and outside the demo there is no delete option yet. Do not upload confidential data.
 - A message can be up to 20,000 characters, so a payout with hundreds of problems must be shortened by hand before it can be approved.
 - Uploading files again after the checking rules change does not recheck them, because the files are recognised as already saved.
+- A discount can be checked only if the order is in the cafe's sales list with the same discount. If the report shows a bigger one, it is `SALE_AMOUNT_DIFFERS` instead.
+- An offer's minimum order value, or a limit to certain items or customers, cannot be entered.
+- For an Excel file with a title above the column names, row numbers in error messages count from the column names.
 - Repeat refunds and ad approvals are compared within one upload, not across months.
 - It has never read a real Swiggy or Zomato report.
 - It supports one platform, one cafe and one weekly cycle per run.

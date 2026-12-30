@@ -11,6 +11,7 @@ import uvicorn
 
 from payout_checker import demo
 from payout_checker.web import WEBSITE, create_app
+from tests.test_excel import from_csv
 from tests.test_investigator import Script, call, finish
 from tests.test_screens import DEV, PASSWORD, Owner, delivery_for_rider_notes
 
@@ -148,10 +149,11 @@ def test_sample_month_from_start_to_money(page, site, ai, agent):
     fits(page)
 
 
-def test_upload_own_files_with_other_column_names(page, site):
+def test_upload_own_excel_files_with_other_column_names(page, site):
     folder = Path(tempfile.mkdtemp())
     renamed = {n: b for n, b in DEV.items() if n != "contract_terms.json"}
     renamed["payout_report.csv"] = renamed["payout_report.csv"].replace(b",commission,", b",comm_amt,", 1).replace(b",tds,", b",tax,", 1)
+    renamed = {n.replace(".csv", ".xlsx"): from_csv(b) for n, b in renamed.items()}
     for name, content in renamed.items():
         (folder / name).write_bytes(content)
     page.goto(site)
@@ -162,6 +164,15 @@ def test_upload_own_files_with_other_column_names(page, site):
     page.get_by_label("Commission, %").fill("22")
     page.get_by_label("Payment collection fee, %").fill("2")
     page.get_by_label("Cafe name").fill("Test & Co")
+    expect(page.get_by_label("Not sure, do not check discounts")).to_be_checked()
+    page.get_by_label("I agreed to these").check()
+    page.get_by_label("Your share, %").fill("10")
+    page.get_by_label("First day").fill("2026-11-01")
+    page.get_by_label("Last day").fill("2026-11-21")
+    button(page, "Add another discount").click()
+    expect(page.get_by_role("group", name="Discount 2")).to_be_visible()
+    fits(page)
+    button(page, "Remove discount 2").click()
     page.get_by_label("Check as of").fill("2026-12-03")
     page.get_by_label("I may use these files").check()
     button(page, "Check my files").click()
@@ -170,9 +181,14 @@ def test_upload_own_files_with_other_column_names(page, site):
     page.get_by_label("tds", exact=True).select_option("tax")
     fits(page)
     button(page, "Check my files").click()
-    expect(page.get_by_text("33 new cases found")).to_be_visible()      # the same as with the sample's own contract file
+    expect(page.get_by_text("34 new cases found")).to_be_visible()      # the same as with the sample's own contract file
     page.get_by_role("navigation", name="Main").get_by_role("link", name="Upload").click()
     expect(page.get_by_label("Commission, %")).to_have_value("22")      # remembered
+    expect(page.get_by_label("Last day")).to_have_value("2026-11-21")
+    page.get_by_role("navigation", name="Main").get_by_role("link", name="Cases").click()
+    page.get_by_role("link", name=re.compile("Discounts we did not approve")).click()
+    expect(page.get_by_text("36 orders from 22 Nov 2026 to 28 Nov 2026 got discounts of ₹1,881.00")).to_be_visible()
+    fits(page)
 
 
 def test_an_empty_copy_opened_from_the_sample_starts_empty(page, site):

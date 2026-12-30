@@ -1,4 +1,4 @@
-import type { Terms } from "./types";
+import type { SavedOffer, Terms } from "./types";
 
 export type FileName = "pos_orders" | "payout_report" | "bank_statement" | "owner_records" | "contract_terms";
 
@@ -6,7 +6,7 @@ export type FileName = "pos_orders" | "payout_report" | "bank_statement" | "owne
 export function guess(name: string): FileName | undefined {
   const n = name.toLowerCase();
   if (n.endsWith(".json")) return "contract_terms";
-  if (!n.endsWith(".csv")) return undefined;
+  if (!/\.(csv|xlsx?)$/.test(n)) return undefined; // the server explains why it cannot read an old .xls
   if (/payout|settle/.test(n)) return "payout_report";
   if (/bank|statement/.test(n)) return "bank_statement";
   if (/record|note|owner|complaint/.test(n)) return "owner_records";
@@ -46,11 +46,28 @@ export function fromTerms(terms: Terms | null): Contract {
   return contract;
 }
 
+/** Discounts the owner agreed to pay for. "skip" leaves them unchecked, so nothing is claimed by guesswork. */
+export type Offer = { percent: string; max: string; from: string; to: string };
+export type Discounts = { answer: "skip" | "none" | "some"; offers: Offer[] };
+export const NEW_OFFER: Offer = { percent: "", max: "", from: "", to: "" };
+
+export function fromOffers(terms: Terms | null): Discounts {
+  const saved = terms?.discount_offers;
+  if (!saved) return { answer: "skip", offers: [] };
+  const offers = saved.map((o) => ({ percent: shift(o.rate, 2), max: o.max_amount ?? "", from: o.from, to: o.to ?? "" }));
+  return { answer: offers.length ? "some" : "none", offers };
+}
+
+function toOffers({ answer, offers }: Discounts): SavedOffer[] | undefined {
+  if (answer === "skip") return undefined;
+  return answer === "none" ? [] : offers.map((o) => ({ rate: shift(o.percent, -2), from: o.from, ...(o.to && { to: o.to }), ...(o.max && { max_amount: o.max }) }));
+}
+
 /** The file the checker reads. Settings that are not on the form keep their last value. */
-export function toTerms(contract: Contract, asOf: string, old: Terms | null): Terms {
+export function toTerms(contract: Contract, asOf: string, old: Terms | null, discounts: Discounts): Terms {
   const terms: Terms = { fee_and_tds_base: "gross_amount minus restaurant_discount", bank_credit_grace_days: 1, rounding_tolerance_inr: "1.00",
     ...old, as_of_date: asOf, cycle_start_weekday: contract.cycle_start_weekday!, platform: contract.platform!.trim(), cafe_name: contract.cafe_name!.trim(),
-    restaurant_id: contract.restaurant_id!.trim() };
+    restaurant_id: contract.restaurant_id!.trim(), discount_offers: toOffers(discounts) };
   for (const { key } of CONTRACT) terms[key] = isRate(key) ? shift(contract[key]!, -2) : Number(contract[key]);
   return terms;
 }

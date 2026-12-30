@@ -27,7 +27,7 @@ def edit(path, old, new):
 def test_dev_month_matches_its_answer_key():
     result, problems = score("dev")
     assert problems == []
-    assert result["rule_correct"] == result["rule_cases"] == 38
+    assert result["rule_correct"] == result["rule_cases"] == 39
 
 
 def test_renamed_column_is_reported_then_mapped():
@@ -59,6 +59,7 @@ def test_header_without_rows(cafe):
 @pytest.mark.parametrize("old, new, message", [
     (",60.00,", ",sixty,", "row 2: 'gross_amount' is 'sixty'"),
     (",60.00,", ",NaN,", "not an amount"),
+    (",60.00,", ",1e40,", "too large"),
     ("2026-11-01 09:06", "01/11/2026", "Dates must look like"),
     ("DELIVERED", "DONE", "'status' is 'DONE'"),
     ("1 x Masala Chai", "1 x Masala, Chai", "row 2: expected 7 columns"),
@@ -71,7 +72,7 @@ def test_bad_value_names_the_row(cafe, old, new, message):
 
 def test_rupee_signs_and_commas_are_accepted(cafe):
     edit(cafe / "pos_orders.csv", ",60.00,", ',"₹ 1,060.00",')
-    assert load(cafe).orders[0].gross == 1060
+    assert str(load(cafe).orders[0].gross) == "1060.00"
 
 
 def test_same_rows_twice_change_nothing(cafe):
@@ -95,11 +96,26 @@ def test_missing_setting_is_named(cafe):
         load(cafe)
 
 
+@pytest.mark.parametrize("new, message", [
+    ('"rate": "10"', "not more than 100%"), ('"rate": "0"', "more than 0%"), ('"rate": "NaN"', "not valid"), ('"rat": "0.10"', "missing setting 'rate'"),
+    ('"rate": "0.10", "max_amount": "-5"', "largest amount"), ('"rate": "0.10", "max_amount": "1e40"', "largest amount")])
+def test_bad_discount_offer(cafe, new, message):
+    edit(cafe / "contract_terms.json", '"rate": "0.10"', new)
+    with pytest.raises(DataError, match=message):
+        load(cafe)
+
+
+def test_discount_offer_that_ends_before_it_starts(cafe):
+    edit(cafe / "contract_terms.json", "2026-11-21", "2026-10-21")
+    with pytest.raises(DataError, match="ends before it starts"):
+        load(cafe)
+
+
 def test_command_line_saves_findings(tmp_path, capsys):
     out = tmp_path / "findings.csv"
     assert main([str(DEV), "--out", str(out)]) == 0
     with out.open(encoding="utf-8-sig") as f:
-        assert len(list(csv.DictReader(f))) == 33   # 18 rule cases + 14 notes + 1 pending
+        assert len(list(csv.DictReader(f))) == 34   # 19 rule cases + 14 notes + 1 pending
     assert "Rs 3,771.79" in capsys.readouterr().out
 
 

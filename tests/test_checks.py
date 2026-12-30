@@ -10,7 +10,7 @@ from decimal import Decimal as D
 import pytest
 
 from payout_checker.checks import run_checks
-from payout_checker.models import BankCredit, CafeData, Order, OwnerRecord, PayoutLine, Terms
+from payout_checker.models import BankCredit, CafeData, DiscountOffer, Order, OwnerRecord, PayoutLine, Terms
 
 SUNDAY, PAYDAY = date(2026, 11, 1), date(2026, 11, 11)
 TERMS = Terms(date(2026, 12, 3), D("0.22"), D("0.02"), D("0.18"), D("0.001"), 6, 4, 1, 30, D("1.00"))
@@ -151,6 +151,56 @@ def test_later_ad_lines_only_add_their_own_excess():
 @pytest.mark.parametrize("ref, text", [("", REFUND), ("X9", "Service recovery")])
 def test_deduction_that_cannot_be_explained(ref, text):
     assert run(lines=[LINE, deduction("L2", 70, ref, text)]) == [("UNEXPLAINED_DEDUCTION", "NEED_INFO", D(70))]
+
+
+# With 10% off, fees are 99 + 9 + 19.44 + 0.45, so the cafe gets 322.11: a Rs 50 discount costs it 35.79 after fees.
+OFFER = DiscountOffer(D("0.10"), date(2026, 11, 1), date(2026, 11, 7))
+SOLD = replace(ORDER, discount=D(50))
+OFF10 = replace(LINE, discount=D(50), commission=D(99), collection_fee=D(9), gst_on_fees=D("19.44"), tds=D("0.45"), net=D("322.11"))
+
+
+def discounts(*offers, orders=(SOLD,), lines=(OFF10,)):
+    return run(orders, lines, terms=replace(TERMS, discount_offers=offers))
+
+
+def test_discounts_are_checked_only_if_the_owner_said_what_they_agreed_to():
+    assert run([SOLD], [OFF10]) == []
+    assert discounts() == [("UNAPPROVED_DISCOUNT", "ASK_OWNER", D("35.79"))]
+    assert discounts(OFFER) == [] and discounts(orders=[ORDER], lines=[LINE]) == []
+
+
+@pytest.mark.parametrize("day, last_day, agreed", [
+    (1, 7, True), (7, 7, True), (3, 2, False), (3, None, True)])
+def test_an_offer_covers_its_first_and_last_day(day, last_day, agreed):
+    offer = replace(OFFER, last_day=last_day and date(2026, 11, last_day))
+    assert (discounts(offer, orders=[replace(SOLD, day=date(2026, 11, day))]) == []) == agreed
+
+
+def test_a_bigger_discount_than_agreed_claims_only_the_extra():
+    # Rs 20 agreed: fees on 480 are 105.60 + 9.60 + 20.74 + 0.48, leaving 343.58, which is 21.47 more than 322.11.
+    assert discounts(replace(OFFER, max_amount=D(20))) == [("DISCOUNT_OVER_APPROVAL", "DISPUTE", D("21.47"))]
+    assert discounts(replace(OFFER, rate=D("0.04"))) == [("DISCOUNT_OVER_APPROVAL", "DISPUTE", D("21.47"))]
+    assert discounts(replace(OFFER, max_amount=D(20)), OFFER) == []           # the best offer that day counts
+    assert discounts(replace(OFFER, rate=D(1), max_amount=D(50))) == []       # a flat Rs 50 off
+    assert discounts(replace(OFFER, max_amount=D(49))) == []                  # Rs 1 is only rounding
+
+
+def test_one_discount_finding_per_payout_names_every_order():
+    orders = [replace(SOLD, order_id=f"A{i}") for i in range(3)]
+    lines = [replace(OFF10, line_id=f"L{i}", order_id=f"A{i}") for i in range(3)]
+    assert discounts(orders=orders, lines=lines) == [("UNAPPROVED_DISCOUNT", "ASK_OWNER", D("107.37"))]
+    data = CafeData(orders, lines, [BankCredit(PAYDAY, "PO1-1", D("966.33"))], [], replace(TERMS, discount_offers=()))
+    [f] = run_checks(data)
+    assert "3 orders" in f.explanation and "Rs 150.00" in f.explanation and "Orders: A0, A1, A2." in f.explanation
+    assert (f.payout_id, f.deadline) == ("PO1-1", date(2026, 12, 11))
+
+
+def test_a_discount_is_never_claimed_twice():
+    # The cafe recorded no discount: that whole difference is already SALE_AMOUNT_DIFFERS.
+    assert discounts(orders=[ORDER]) == [("SALE_AMOUNT_DIFFERS", "ASK_OWNER", D("35.79"))]
+    assert discounts(lines=[OFF10, replace(OFF10, line_id="L2")]) == [
+        ("UNAPPROVED_DISCOUNT", "ASK_OWNER", D("35.79")), ("ORDER_LISTED_TWICE", "ASK_OWNER", 0)]
+    assert [f[0] for f in discounts(orders=[replace(SOLD, cancelled=True)])] == ["CANCELLED_BUT_PAID"]
 
 
 def test_bank_short_missing_and_not_due():

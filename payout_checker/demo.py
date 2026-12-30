@@ -24,6 +24,8 @@ REPLIES = {
     "BANK_SHORT_CREDIT": "The full payout amount was transferred to your account. Please contact your bank.",
     "AD_OVER_APPROVAL": "The campaign was billed exactly as approved by you.",
     "UNAPPROVED_AD": "This campaign was confirmed by the restaurant owner over the phone.",
+    "UNAPPROVED_DISCOUNT": "This offer was extended to the end of November with the restaurant's consent.",
+    "DISCOUNT_OVER_APPROVAL": "The discount was applied exactly as set in your offer.",
     "COMPLAINT_REFUND": "The order was packed badly by the restaurant, so the refund is your cost.",
     "UNEXPLAINED_DEDUCTION": "This is the packaging material charge that you agreed to.",
 }

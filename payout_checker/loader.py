@@ -1,11 +1,14 @@
 """Step 1: read the cafe's files, and stop with a clear message if one is wrong."""
 import csv
+import io
 import json
+import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from .models import BankCredit, CafeData, Order, OwnerRecord, PayoutLine, Terms
+from .excel import MAX_ROWS, ExcelError, is_excel, to_csv
+from .models import BankCredit, CafeData, DiscountOffer, Order, OwnerRecord, PayoutLine, Terms, to_paise
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 SUPPORTED_FEE_BASE = "gross_amount minus restaurant_discount"
@@ -16,6 +19,8 @@ PAYOUT_COLUMNS = ["line_id", "payout_id", "cycle_start", "payout_date", "row_typ
                   "gst_on_fees", "tds", "adjustment", "net_amount"]
 BANK_COLUMNS = ["date", "narration", "credit"]
 RECORD_COLUMNS = ["record_type", "reference", "approved_amount", "note"]
+COLUMNS = {"pos_orders.csv": ORDER_COLUMNS, "payout_report.csv": PAYOUT_COLUMNS, "bank_statement.csv": BANK_COLUMNS,
+           "owner_records.csv": RECORD_COLUMNS}
 
 
 class DataError(Exception):
@@ -35,6 +40,14 @@ class Row:
             raise DataError(f"{self.where}: '{column}' is empty.")
         return value
 
+    def code(self, column, required=False):
+        """An ID. Excel turns long ones into 2.11E+14 when it saves a CSV, and different orders then look the same."""
+        value = self.text(column, required)
+        if re.fullmatch(r"\d(\.\d+)?E\+\d+", value):
+            raise DataError(f"{self.where}: '{column}' is '{value}', because Excel shortened a long ID. "
+                            "Use the file as you downloaded it, without saving it as CSV from Excel.")
+        return value
+
     def choice(self, column, allowed):
         value = self.text(column).upper()
         if value not in allowed:
@@ -51,7 +64,10 @@ class Row:
             amount = None
         if amount is None or not amount.is_finite():
             raise DataError(f"{self.where}: '{column}' is '{raw}', which is not an amount.")
-        return amount
+        try:
+            return to_paise(amount)      # Excel drops the last zeros of 1770.00, and its formulas can give long fractions
+        except InvalidOperation:
+            raise DataError(f"{self.where}: '{column}' is '{raw}', which is too large.") from None
 
     def day(self, column):
         raw = self.text(column)
@@ -61,18 +77,26 @@ class Row:
             raise DataError(f"{self.where}: '{column}' is '{raw}'. Dates must look like 2026-11-30.") from None
 
 
-def read_rows(path, columns, rename=None, may_be_empty=False):
-    """Read a CSV. `rename` maps the file's own column names to ours."""
+def as_csv(name, content, columns, max_rows=MAX_ROWS):
+    """The same file as CSV, if it is an Excel file."""
     try:
-        with path.open(newline="", encoding="utf-8-sig") as f:
-            reader = csv.DictReader(f)
-            header = [(rename or {}).get(h.strip(), h.strip()) for h in reader.fieldnames or []]
-            reader.fieldnames = header
-            raw_rows = list(reader)
+        return to_csv(content, columns, max_rows) if is_excel(content) else content
+    except ExcelError as e:
+        raise DataError(f"{name}: {e}") from None
+
+
+def read_rows(path, columns, rename=None, may_be_empty=False):
+    """Read a CSV or Excel file. `rename` maps the file's own column names to ours."""
+    try:
+        content = as_csv(path.name, path.read_bytes(), columns + list(rename or {}))
+        reader = csv.DictReader(io.StringIO(content.decode("utf-8-sig"), newline=""))
+        header = [(rename or {}).get(h.strip(), h.strip()) for h in reader.fieldnames or []]
+        reader.fieldnames = header
+        raw_rows = list(reader)
     except FileNotFoundError:
         raise DataError(f"{path.name}: file not found in {path.parent}.") from None
     except UnicodeDecodeError:
-        raise DataError(f"{path.name}: not a UTF-8 CSV file. If it is an Excel file, save it as CSV first.") from None
+        raise DataError(f"{path.name}: not a UTF-8 CSV file. In Excel, save it as .xlsx or as CSV UTF-8.") from None
     except csv.Error as e:
         raise DataError(f"{path.name}: not a readable CSV file ({e}).") from None
     if any("\0" in str(value) for r in [header, *raw_rows] for value in (r if r is header else r.values())):
@@ -105,11 +129,32 @@ def unique(rows, id_column, name):
     """Drop exact repeats of a row. The same id with different data is an error."""
     seen = {}
     for row in rows:
-        key = row.text(id_column, required=True)
+        key = row.code(id_column, required=True)
         if key in seen and seen[key].values != row.values:
             raise DataError(f"{name}: {id_column} '{key}' appears twice with different details.")
         seen.setdefault(key, row)
     return seen.values()
+
+
+def discount_offers(items) -> tuple[DiscountOffer, ...] | None:
+    """None means the owner has not said what they agreed to. An empty list means they agreed to nothing."""
+    if items is None:
+        return None
+    if not isinstance(items, list):
+        raise ValueError("discount_offers must be a list")
+    offers = []
+    for item in items:
+        offer = DiscountOffer(Decimal(item["rate"]), date.fromisoformat(item["from"]),
+                              date.fromisoformat(item["to"]) if item.get("to") else None,
+                              Decimal(item["max_amount"]) if item.get("max_amount") else None)
+        if not 0 < offer.rate <= 1:
+            raise ValueError("a discount must be more than 0% and not more than 100%")
+        if offer.last_day and offer.last_day < offer.first_day:
+            raise ValueError("a discount ends before it starts")
+        if offer.max_amount is not None and not 0 < offer.max_amount < 1_000_000:
+            raise ValueError("a discount's largest amount must be more than 0")
+        offers.append(offer)
+    return tuple(offers)
 
 
 def load_terms(path, as_of=None):
@@ -128,6 +173,7 @@ def load_terms(path, as_of=None):
             bank_credit_grace_days=int(t["bank_credit_grace_days"]),
             dispute_window_days=int(t["dispute_window_days_from_payout"]),
             tolerance=Decimal(t["rounding_tolerance_inr"]),
+            discount_offers=discount_offers(t.get("discount_offers")),
             **{name: str(t[name]) for name in ("platform", "cafe_name", "restaurant_id") if t.get(name)},
         )
     except FileNotFoundError:
@@ -139,27 +185,31 @@ def load_terms(path, as_of=None):
 
 
 def load(folder, payout_file=None, rename=None, as_of=None) -> CafeData:
-    """Load one cafe's files. `rename` applies to the payout report only."""
-    folder = Path(folder)
-    payout_path = Path(payout_file) if payout_file else folder / "payout_report.csv"
+    """Load one cafe's files, each CSV or Excel. `rename` applies to the payout report only."""
+    def find(name):
+        path, excel = Path(folder) / name, (Path(folder) / name).with_suffix(".xlsx")
+        return excel if excel.exists() and not path.exists() else path
 
-    orders = [Order(order_id=r.text("order_id"), day=r.day("order_time"), gross=r.money("gross_amount"),
+    folder = Path(folder)
+    payout_path = Path(payout_file) if payout_file else find("payout_report.csv")
+
+    orders = [Order(order_id=r.code("order_id"), day=r.day("order_time"), gross=r.money("gross_amount"),
                     discount=r.money("restaurant_discount"),
                     cancelled=r.choice("status", ["DELIVERED", "CANCELLED"]) == "CANCELLED")
-              for r in unique(read_rows(folder / "pos_orders.csv", ORDER_COLUMNS), "order_id", "pos_orders.csv")]
+              for r in unique(read_rows(find("pos_orders.csv"), ORDER_COLUMNS), "order_id", "pos_orders.csv")]
 
     lines = [PayoutLine(
-        line_id=r.text("line_id"), payout_id=r.text("payout_id", required=True), cycle_start=r.day("cycle_start"),
+        line_id=r.text("line_id"), payout_id=r.code("payout_id", required=True), cycle_start=r.day("cycle_start"),
         payout_date=r.day("payout_date"), row_type=r.choice("row_type", ["ORDER", "ADJUSTMENT"]),
-        order_id=r.text("order_id"), reference=r.text("reference"), description=r.text("description"),
+        order_id=r.code("order_id"), reference=r.code("reference"), description=r.text("description"),
         gross=r.money("gross_amount"), discount=r.money("restaurant_discount"), commission=r.money("commission"),
         collection_fee=r.money("collection_fee"), gst_on_fees=r.money("gst_on_fees"), tds=r.money("tds"),
         adjustment=r.money("adjustment"), net=r.money("net_amount"))
         for r in unique(read_rows(payout_path, PAYOUT_COLUMNS, rename), "line_id", payout_path.name)]
 
     credits = [BankCredit(r.day("date"), r.text("narration"), r.money("credit", blank_ok=True))
-               for r in read_rows(folder / "bank_statement.csv", BANK_COLUMNS)]
-    records = [OwnerRecord(r.choice("record_type", ["COMPLAINT_NOTE", "AD_APPROVAL"]), r.text("reference", required=True),
+               for r in read_rows(find("bank_statement.csv"), BANK_COLUMNS)]
+    records = [OwnerRecord(r.choice("record_type", ["COMPLAINT_NOTE", "AD_APPROVAL"]), r.code("reference", required=True),
                            r.money("approved_amount", blank_ok=True), r.text("note"))
-               for r in read_rows(folder / "owner_records.csv", RECORD_COLUMNS, may_be_empty=True)]
+               for r in read_rows(find("owner_records.csv"), RECORD_COLUMNS, may_be_empty=True)]
     return CafeData(orders, lines, credits, records, load_terms(folder / "contract_terms.json", as_of))

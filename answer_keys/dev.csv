@@ -48,6 +48,7 @@ C46,UNAPPROVED_AD,,L0067,PO41-1,ASK_OWNER,1770.00,2026-12-11,No approval on reco
 C47,UNAPPROVED_AD,,L0368,PO41-4,ASK_OWNER,640.00,2027-01-01,No approval on record; owner may have forgotten to log it
 C48,UNEXPLAINED_DEDUCTION,,L0323,PO41-3,NEED_INFO,475.00,2026-12-25,No order or reference; ask the platform for details
 C49,UNEXPLAINED_DEDUCTION,,L0188,PO41-2,NEED_INFO,1320.00,2026-12-18,No order or reference; ask the platform for details
-C50,NOT_DUE_YET,,,,PENDING,13875.74,,36 orders from 29-30 Nov; payout due 2026-12-09
-C51,BANK_SHORT_CREDIT,,,PO41-1,DISPUTE,1000.00,2026-12-11,Bank credit is lower than the reported payout
-C52,LATE_BUT_WITHIN_GRACE,,,PO41-2,NO_FLAG,0.00,,Credited one day after payout day
+C50,UNAPPROVED_DISCOUNT,,,PO41-4,ASK_OWNER,1346.42,2027-01-01,36 orders discounted after the agreed offer ended
+C51,NOT_DUE_YET,,,,PENDING,13875.74,,36 orders from 29-30 Nov; payout due 2026-12-09
+C52,BANK_SHORT_CREDIT,,,PO41-1,DISPUTE,1000.00,2026-12-11,Bank credit is lower than the reported payout
+C53,LATE_BUT_WITHIN_GRACE,,,PO41-2,NO_FLAG,0.00,,Credited one day after payout day

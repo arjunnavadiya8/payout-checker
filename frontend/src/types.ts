@@ -45,5 +45,6 @@ export type Check = {
   evidence: { id: string; fact: string; private?: boolean }[]; steps: string[]; message: string;
 };
 
-export type Terms = Record<string, string | number>;
+export type SavedOffer = { rate: string; from: string; to?: string; max_amount?: string };
+export type Terms = Record<string, string | number | SavedOffer[] | undefined> & { discount_offers?: SavedOffer[] };
 export type UploadInfo = { terms: Terms | null; max_bytes: number | null; uploads_allowed: number | null };

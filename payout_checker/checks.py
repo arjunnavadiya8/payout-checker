@@ -130,6 +130,38 @@ def check_order_lines(data: CafeData) -> list[Finding]:
     return findings
 
 
+def check_discounts(data: CafeData) -> list[Finding]:
+    """Discounts the cafe paid for without agreeing. One finding per payout, because one offer affects many orders."""
+    terms, pos = data.terms, {o.order_id: o for o in data.orders}
+    if terms.discount_offers is None:
+        return []
+    groups, paid_on, seen = defaultdict(list), {}, set()
+    for l in data.lines:
+        order = pos.get(l.order_id)
+        if l.row_type != "ORDER" or l.order_id in seen or not order or order.cancelled:
+            continue
+        seen.add(l.order_id)
+        paid_on[l.payout_id] = l.payout_date
+        offers = [offer for offer in terms.discount_offers if offer.covers(order.day)]
+        agreed = max((offer.discount(l.gross) for offer in offers), default=ZERO)
+        given = min(l.discount, order.discount)      # any more than the cafe recorded is already SALE_AMOUNT_DIFFERS
+        if given - agreed > terms.tolerance:
+            cost = expected_net(l.gross, agreed, terms) - expected_net(l.gross, given, terms)
+            groups[l.payout_id, bool(offers)].append((order.day, l.order_id, given, agreed, cost))
+
+    findings = []
+    for (payout_id, had_offer), orders in groups.items():
+        days, ids, given, agreed, cost = zip(*sorted(orders))
+        count = f"{len(ids)} order{'' if len(ids) == 1 else 's'}"
+        what = (f"{count} got a bigger discount than agreed: Rs {sum(given):,.2f} given, Rs {sum(agreed):,.2f} agreed." if had_offer else
+                f"{count} from {days[0]} to {days[-1]} got discounts of Rs {sum(given):,.2f}, but no agreed offer covers those days.")
+        findings.append(Finding("DISCOUNT_OVER_APPROVAL" if had_offer else "UNAPPROVED_DISCOUNT",
+                                Decision.DISPUTE if had_offer else Decision.ASK_OWNER, sum(cost),
+                                f"{what} The amount claimed is what the cafe lost after fees. Orders: {', '.join(ids)}.",
+                                payout_id=payout_id, deadline=deadline(paid_on[payout_id], terms)))
+    return findings
+
+
 def check_deductions(data: CafeData) -> list[Finding]:
     """Refunds, ads and anything else taken outside normal order fees."""
     terms = data.terms
@@ -203,7 +235,8 @@ def check_bank(data: CafeData) -> list[Finding]:
 
 
 def run_checks(data: CafeData) -> list[Finding]:
-    return in_order([*check_unpaid_orders(data), *check_order_lines(data), *check_deductions(data), *check_bank(data)])
+    return in_order([*check_unpaid_orders(data), *check_order_lines(data), *check_discounts(data), *check_deductions(data),
+                     *check_bank(data)])
 
 
 def in_order(findings: list[Finding]) -> list[Finding]:

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 import manage
 from payout_checker import demo, review, store
 from payout_checker.web import create_app
+from tests.test_excel import book
 from tests.test_investigator import Script, call, finish
 from tests.test_screens import DEV, PASSWORD, Owner, verdict
 
@@ -81,7 +82,7 @@ def test_own_files_go_into_an_empty_copy_on_the_real_date(visit, url):
     assert web.get("/me").json()["user"] == {"email": f"visitor-{web.cafe_id}@demo.invalid", "cafe_name": "My cafe",
                                              "today": demo.TODAY.isoformat(), "sample": False}
     assert web.get("/overview").json()["uploads"] == []
-    assert "33 new cases" in web.post("/upload", files=parts(), data={"as_of": "2026-12-03"}).json()["notice"]
+    assert "34 new cases" in web.post("/upload", files=parts(), data={"as_of": "2026-12-03"}).json()["notice"]
     assert other.get("/cases").json()[0]["cases"] == [] and other.get("/upload").json()["terms"] is None
 
 
@@ -90,6 +91,8 @@ def test_upload_limits(visit, monkeypatch):
     long = DEV | {"pos_orders.csv": DEV["pos_orders.csv"] + b"\n" * demo.MAX_ROWS}
     big = DEV | {"pos_orders.csv": DEV["pos_orders.csv"] + b" " * demo.MAX_UPLOAD}
     assert "up to 2,000 rows" in web.post("/upload", files=parts(long)).json()["error"]
+    wide = DEV | {"pos_orders.csv": book([["order_id"], *[["A"]] * (demo.MAX_ROWS + 1)])}
+    assert "more than 2,000 rows" in web.post("/upload", files=parts(wide)).json()["error"]
     assert "1 MB" in web.post("/upload", files=parts(big)).json()["error"]
     assert web.post("/upload", files=parts(DEV | {"pos_orders.csv": b"x" * 2_000_000})).status_code == 413
     for day in range(1, demo.MAX_UPLOADS + 1):
@@ -197,7 +200,7 @@ def test_expired_demo_is_deleted_completely_and_nothing_else(visit, new_owner, a
         assert demo.delete_expired(db) == 1
     assert {t: count(url, t) for t in tables} == before
     assert not count(url, "checkpoints", f"thread_id = 'reply-check-{check}'")
-    assert old.get("/overview").status_code == 401 and len(owner.cases()) == 33
+    assert old.get("/overview").status_code == 401 and len(owner.cases()) == 34
 
 
 def _cases(url, cafe_id):
