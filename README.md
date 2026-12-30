@@ -192,7 +192,7 @@ One person could still use up the day's AI allowance or the 200 places. That wou
 
 | Option | Free offer | Catch | Source |
 |---|---|---|---|
-| **Render + Neon (chosen)** | Render: 512 MB web service, 750 hours a month. Neon: 1 GB PostgreSQL, 100 compute hours a month | First visit after 15 idle minutes takes about a minute | Official: [Render](https://render.com/docs/free), [Neon](https://neon.com/faqs/free-plan-limits-and-quotas) |
+| **Render + Neon (chosen)** | Render: 512 MB web service, 750 hours a month. Neon: 1 GB PostgreSQL, 100 compute hours a month | First visit after 15 idle minutes takes a minute or more | Official: [Render](https://render.com/docs/free), [Neon](https://neon.com/faqs/free-plan-limits-and-quotas) |
 | Render with its own database | As above | The free database expires after 30 days | [Official](https://render.com/docs/free) |
 | Google Cloud Run + Neon | 2 million requests a month | Allowance belongs to a billing account; more setup | [Official](https://cloud.google.com/run/pricing) |
 | Hugging Face Spaces | Large free machine | Docker apps reportedly need the $9 a month plan | [Secondary](https://fastero.com/blog/hugging-face-spaces) |
@@ -207,7 +207,7 @@ One person could still use up the day's AI allowance or the 200 places. That wou
 4. Paste the Neon address as `DATABASE_URL` and the new key as `GEMINI_API_KEY`. Never put either in a file here.
 5. Open the `onrender.com` address and click **Start the demo**.
 
-Later pushes to `main` go live only if the GitHub tests pass.
+Later pushes to `main` go live only if the GitHub tests pass. Those tests also start the demo with Render's free memory and processor limits: it took about 30 seconds to start, and the AI packages used 139 MB of the 512 MB.
 
 ## How it works
 

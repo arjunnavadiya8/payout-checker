@@ -127,6 +127,8 @@ def main(argv=None):
         if args.demo and "-pooler" in url:
             raise SystemExit("DATABASE_URL uses Neon's pooled address, which does not support the locks this app needs. "
                              "In Neon, turn off 'Connection pooling' and copy the address again.")
+        if args.demo:   # loaded now, or the first visitor's page would freeze for about 20 seconds on a small host
+            import langchain_google_genai, payout_checker.reply_checks  # noqa: E401, F401
         host = "0.0.0.0" if args.demo else "127.0.0.1"      # without --demo, this computer only
         today = args.today or (TODAY if args.demo else None)
         print(f"Open http://127.0.0.1:{args.port}   (Ctrl+C to stop)")
