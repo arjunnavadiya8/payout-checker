@@ -64,7 +64,7 @@ function DemoWelcome() {
       <ul className="mt-14 grid gap-6 border-t border-line pt-8 sm:grid-cols-3">
         {STEPS.map(({ Icon, title, text }) => <li key={title}><Icon className="text-brand" aria-hidden /><h2 className="mt-2">{title}</h2><p className="text-soft">{text}</p></li>)}
       </ul>
-      <p className="mt-10 text-sm text-soft">Not connected to any delivery app. <a className="link" href="https://github.com/arjunnavadiya8/payout-checker">See the code and how it was tested</a></p>
+      <p className="mt-10 text-sm text-soft">Not connected to any delivery app.</p>
     </main>
   );
 }

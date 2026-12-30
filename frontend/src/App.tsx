@@ -76,8 +76,7 @@ function Frame({ me }: { me: Me }) {
       <main id="main" className="min-w-0 px-4 pt-6 pb-28 md:px-10 md:pt-8 md:pb-16">
         <div className="mx-auto max-w-5xl">
           {me.is_demo && <p className="mb-6 text-sm text-soft">
-            {me.user!.sample ? "Demo with made-up data. Do not enter personal details." : "Demo copy with your own files. Do not upload personal details."} End demo deletes this copy. Otherwise it closes after 12 hours and is deleted at the next visit.{" "}
-            <a className="link" href="https://github.com/arjunnavadiya8/payout-checker">See the code</a>
+            {me.user!.sample ? "Demo with made-up data. Do not enter personal details." : "Demo copy with your own files. Do not upload personal details."} End demo deletes this copy. Otherwise it closes after 12 hours and is deleted at the next visit.
           </p>}
           <Outlet />
         </div>
