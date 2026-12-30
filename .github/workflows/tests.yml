@@ -42,5 +42,13 @@ jobs:
           sed -i 's/TRUE\t\([0-9]*\)\tsession/FALSE\t\1\tsession/' jar      # curl keeps a secure cookie off plain HTTP
           curl -sf -b jar -w "\noverview: %{http_code} in %{time_total}s\n" localhost:10000/ | grep -E "4 message|overview:"
           docker stats --no-stream demo
+      - name: Load the AI packages under the same limits
+        run: |
+          docker exec demo python -c "
+          import resource, time
+          start = time.perf_counter()
+          import payout_checker.web, payout_checker.reply_checks, langchain_google_genai
+          print('AI packages loaded in', round(time.perf_counter() - start), 'seconds, using',
+                resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024, 'MB')"
       - if: failure()
         run: docker logs demo
