@@ -2,6 +2,8 @@
 
 Finds money a food delivery platform may have wrongly kept from a cafe, and helps the owner claim it back.
 
+**[Try the live demo](https://payout-checker-demo.onrender.com)**: no sign-up, made-up data, about 3 minutes. The first visit can take a minute or more while the free server wakes up.
+
 This is the project's single document.
 
 **Built with:** Python, FastAPI, PostgreSQL, LangGraph, LangChain, Google Gemini (Groq optional), Jinja pages and pytest.
@@ -175,6 +177,8 @@ A case is recognised by its type, payout (or week, if there is no payout yet), o
 | `users`, `sessions`, `history` | Logins, and who did what |
 
 ## Put the demo online
+
+The demo is live at [payout-checker-demo.onrender.com](https://payout-checker-demo.onrender.com). On 30 December 2026 a full visit was tested there: AI read the 14 notes in 10 seconds, a message was approved and marked as sent, and AI checked a refusal in 3 seconds. The steps below set up your own copy.
 
 `python manage.py serve --demo` runs a public version. Each visitor clicks **Start the demo** and gets a private copy of the sample month, with no sign-up.
 
@@ -565,6 +569,5 @@ Move on when calculations match the hand check and at least 9 in 10 flags are ge
 ## Next steps
 
 1. **Strengthen step 4:** collect at least 100 real or realistic notes, especially ones where nobody knows what happened.
-2. **Put the demo online,** using the steps above.
 
 The most useful thing to get meanwhile is **one real payout report** with customer details removed.
