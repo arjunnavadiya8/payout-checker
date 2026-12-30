@@ -143,7 +143,8 @@ def test_sample_month_from_start_to_money(page, site, ai, agent):
     button(page, "Record payment").click()
     expect(page.get_by_text("This claim is finished")).to_be_visible()
     page.get_by_role("navigation", name="Main").get_by_role("link", name="Overview").click()
-    expect(page.get_by_text("In your bank")).to_be_visible()
+    expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+    expect(page.get_by_role("region", name="Your money").get_by_role("listitem").last).to_contain_text(re.compile("In your bank.*₹1,798.50"))
     fits(page)
 
 
