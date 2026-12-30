@@ -3,6 +3,7 @@
 {% block main %}
 <h1>Upload one month</h1>
 <p>Use whole payout weeks. Sending the same files again is safe.</p>
+{% if is_demo %}<p class="box">Uploading is turned off in this public demo. Your demo already has a sample month loaded.</p>{% else %}
 <form method="post" action="/upload" enctype="multipart/form-data" class="narrow">
   {% for name, label, hint in [
     ("pos_orders", "Sales list", "Orders from your billing system, CSV"),
@@ -19,4 +20,5 @@
     <input name="column_map" value="{{ column_map or '' }}"></label>
   <button>Check files</button>
 </form>
+{% endif %}
 {% endblock %}

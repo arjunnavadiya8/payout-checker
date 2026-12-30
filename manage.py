@@ -77,7 +77,9 @@ def main(argv=None):
     login.add_argument("cafe", help="the cafe's name; it is created if it is new")
     commands.add_parser("add-key", help="add a cafe with an access key, for programs").add_argument("name")
     serve = commands.add_parser("serve", help="start the web service")
-    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
+    serve.add_argument("--demo", action="store_true",
+                       help="public demo behind HTTPS: private sample data for each visitor, uploads off, AI limited")
     serve.add_argument("--ai", choices=["gemini", "groq"], default="gemini", help="used only when the owner asks")
     serve.add_argument("--today", type=date.fromisoformat, help="pretend this is today's date, for the sample data")
     args = p.parse_args(argv)
@@ -121,6 +123,12 @@ def main(argv=None):
         import uvicorn
         from payout_checker.ai import connect
         from payout_checker.web import create_app
+        from payout_checker.demo import TODAY
+        if args.demo and "-pooler" in url:
+            raise SystemExit("DATABASE_URL uses Neon's pooled address, which does not support the locks this app needs. "
+                             "In Neon, turn off 'Connection pooling' and copy the address again.")
+        host = "0.0.0.0" if args.demo else "127.0.0.1"      # without --demo, this computer only
+        today = args.today or (TODAY if args.demo else None)
         print(f"Open http://127.0.0.1:{args.port}   (Ctrl+C to stop)")
 
         def connect_agent():
@@ -128,8 +136,8 @@ def main(argv=None):
             return connect_investigator(args.ai, ROOT / ".env")
 
         app = create_app(url, lambda: connect(args.ai, ROOT / ".env"), {"gemini": "Google Gemini", "groq": "Groq"}[args.ai],
-                         lambda: args.today or date.today(), connect_agent)
-        uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")    # this computer only
+                         lambda: today or date.today(), connect_agent, args.demo)
+        uvicorn.run(app, host=host, port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":

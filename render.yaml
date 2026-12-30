@@ -1,0 +1,14 @@
+# Render reads this file to create the public demo. See "Put the demo online" in README.md.
+services:
+  - type: web
+    name: payout-checker-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass       # only after the GitHub tests pass
+    envVars:
+      - key: DATABASE_URL               # Render asks for these two; they are never stored in this file
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

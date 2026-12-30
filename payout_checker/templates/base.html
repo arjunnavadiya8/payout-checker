@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Payout checker{% endblock %}</title>
+<link rel="icon" href="/static/icon.svg">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -15,6 +16,7 @@
 </header>
 {% endif %}
 <main>
+{% if user and is_demo %}<p class="box">Demo with made-up data. Do not enter personal details. Your copy is deleted after 12 hours. <a href="https://github.com/arjunnavadiya8/payout-checker">See the code</a></p>{% endif %}
 {% if notice %}<p class="box good" role="status">{{ notice }}</p>{% endif %}
 {% if error %}<p class="box bad" role="alert">{{ error }}</p>{% endif %}
 {% block main %}{% endblock %}

@@ -1,0 +1,46 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python verify_data.py
+      - run: python score.py dev && python score.py holdout
+      - run: python -m pytest -q -rs      # starts its own PostgreSQL; needs no secrets
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env: {POSTGRES_PASSWORD: test}
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t demo .
+      - name: Start it with the free plan's memory and processor limits, and open a demo
+        run: |
+          docker run -d --name demo --network host --memory 512m --cpus 0.1 -e PORT=10000 \
+            -e DATABASE_URL=postgresql://postgres:test@127.0.0.1:5432/postgres demo
+          for i in $(seq 90); do curl -sf localhost:10000/health && break; sleep 2; done
+          echo "ready after about $((i * 2)) seconds"
+          curl -sf -o /dev/null -w "start a demo: %{http_code} in %{time_total}s\n" -c jar -X POST -H "Origin: http://localhost:10000" localhost:10000/demo
+          sed -i 's/TRUE\t\([0-9]*\)\tsession/FALSE\t\1\tsession/' jar      # curl keeps a secure cookie off plain HTTP
+          curl -sf -b jar -w "\noverview: %{http_code} in %{time_total}s\n" localhost:10000/ | grep -E "4 message|overview:"
+          docker stats --no-stream demo
+      - if: failure()
+        run: docker logs demo

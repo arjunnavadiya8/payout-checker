@@ -1,4 +1,5 @@
 """Logins: passwords, sessions, and a pause after repeated wrong passwords."""
+import functools
 import hashlib
 import hmac
 import secrets
@@ -25,7 +26,10 @@ def password_matches(password: str, saved: str) -> bool:
     return hmac.compare_digest(_scrypt(password, salt), digest)
 
 
-NOBODY = hash_password(secrets.token_hex())     # checked for unknown emails, so they take as long as known ones
+@functools.cache
+def nobody() -> str:
+    """Checked for unknown emails, so they take as long as known ones."""
+    return hash_password(secrets.token_hex())
 
 
 def _token_hash(token: str) -> str:
@@ -55,7 +59,7 @@ def log_in(db, email: str, password: str) -> str | None:
         return None
     user = db.execute("""SELECT id, password_hash, coalesce(locked_until > now(), false) AS locked
                          FROM users WHERE email = %s FOR UPDATE""", [email.strip().lower()]).fetchone()
-    right = password_matches(password, user["password_hash"] if user else NOBODY)
+    right = password_matches(password, user["password_hash"] if user else nobody())
     if not user or user["locked"]:
         return None
     if not right:
@@ -64,11 +68,15 @@ def log_in(db, email: str, password: str) -> str | None:
                         failed_logins = CASE WHEN failed_logins + 1 >= %s THEN 0 ELSE failed_logins + 1 END
                       WHERE id = %s""", [MAX_FAILURES, LOCK_MINUTES, MAX_FAILURES, user["id"]])
         return None
-    token = secrets.token_urlsafe(32)
     db.execute("UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = %s", [user["id"]])
+    return new_session(db, user["id"])
+
+
+def new_session(db, user_id: int) -> str:
+    token = secrets.token_urlsafe(32)
     db.execute("DELETE FROM sessions WHERE expires_at < now()")
     db.execute("INSERT INTO sessions VALUES (%s, %s, now() + make_interval(hours => %s))",
-               [_token_hash(token), user["id"], SESSION_HOURS])
+               [_token_hash(token), user_id, SESSION_HOURS])
     return token
 
 

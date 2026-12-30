@@ -11,7 +11,6 @@ from payout_checker.web import create_app
 
 
 accounts.COST = dict(n=16, r=8, p=1)     # the real cost is slow on purpose; test_real_password_cost checks it
-accounts.NOBODY = accounts.hash_password("nobody")
 
 
 class StandInAI:

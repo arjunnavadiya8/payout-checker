@@ -6,7 +6,7 @@ This is the project's single document.
 
 **Built with:** Python, FastAPI, PostgreSQL, LangGraph, LangChain, Google Gemini (Groq optional), Jinja pages and pytest.
 
-**Contents:** [Status](#status) · [Quick start](#quick-start) · [Web service](#web-service) · [How it works](#how-it-works) · [Input files](#input-files) · [What it checks](#what-it-checks) · [Code guide](#code-guide) · [Design decisions](#design-decisions) · [Sample data](#sample-data) · [Test results](#test-results) · [Test plan](#test-plan) · [Limits](#limits) · [Next steps](#next-steps)
+**Contents:** [Status](#status) · [Quick start](#quick-start) · [Web service](#web-service) · [Put the demo online](#put-the-demo-online) · [How it works](#how-it-works) · [Input files](#input-files) · [What it checks](#what-it-checks) · [Code guide](#code-guide) · [Design decisions](#design-decisions) · [Sample data](#sample-data) · [Test results](#test-results) · [Test plan](#test-plan) · [Limits](#limits) · [Next steps](#next-steps)
 
 ## Status
 
@@ -174,6 +174,41 @@ A case is recognised by its type, payout (or week, if there is no payout yet), o
 | `checkpoints` and similar | LangGraph's saved steps for unfinished checks; removed when a check ends |
 | `users`, `sessions`, `history` | Logins, and who did what |
 
+## Put the demo online
+
+`python manage.py serve --demo` runs a public version. Each visitor clicks **Start the demo** and gets a private copy of the sample month, with no sign-up.
+
+| Protection | How |
+|---|---|
+| Visitors cannot see each other | Each gets a separate cafe, using the same access checks as real cafes |
+| No real data | Uploads and password logins are off |
+| AI cost | At most 60 AI requests per visitor per day and 500 for everyone (UTC days) |
+| Database size | At most 200 demos at once; each expires after 12 hours and is deleted when the next visitor starts |
+| Large requests | Stopped at 200 KB |
+
+One person could still use up the day's AI allowance or the 200 places. That would interrupt the demo, not run up a bill, if the AI key has no billing attached.
+
+**Hosting options,** checked on 30 December 2026. "Official" means read on the provider's own page; plans change often, so check again before signing up.
+
+| Option | Free offer | Catch | Source |
+|---|---|---|---|
+| **Render + Neon (chosen)** | Render: 512 MB web service, 750 hours a month. Neon: 1 GB PostgreSQL, 100 compute hours a month | First visit after 15 idle minutes takes about a minute | Official: [Render](https://render.com/docs/free), [Neon](https://neon.com/faqs/free-plan-limits-and-quotas) |
+| Render with its own database | As above | The free database expires after 30 days | [Official](https://render.com/docs/free) |
+| Google Cloud Run + Neon | 2 million requests a month | Allowance belongs to a billing account; more setup | [Official](https://cloud.google.com/run/pricing) |
+| Hugging Face Spaces | Large free machine | Docker apps reportedly need the $9 a month plan | [Secondary](https://fastero.com/blog/hugging-face-spaces) |
+| Koyeb | Small free service | Reports conflict; free plan may be closed to new users | [Secondary](https://snapdeploy.dev/blog/koyeb-vs-free-container-tier) |
+| Railway | Small free plan and a one-time trial credit | Probably too small to keep a demo running; not tested | [Official](https://docs.railway.com/reference/pricing/plans) |
+
+**Steps, about 15 minutes:**
+
+1. **Neon:** sign up at [neon.com](https://neon.com), create a project in **Singapore**, click **Connect**, turn **Connection pooling off**, and copy the address. The app needs the direct address and refuses a pooled one.
+2. **Gemini:** in Google AI Studio, create a separate key in a project **without billing**, so the demo can never cost money.
+3. **Render:** sign up at [render.com](https://render.com) with GitHub, choose **New > Blueprint**, and select this repository. It reads `render.yaml`.
+4. Paste the Neon address as `DATABASE_URL` and the new key as `GEMINI_API_KEY`. Never put either in a file here.
+5. Open the `onrender.com` address and click **Start the demo**.
+
+Later pushes to `main` go live only if the GitHub tests pass.
+
 ## How it works
 
 ```
@@ -320,6 +355,9 @@ Differences up to `rounding_tolerance_inr` (Rs 1) are ignored individually.
 | `payout_checker/pages.py`, `templates/`, `static/` | Step 6: the owner's screens |
 | `payout_checker/web.py` | Step 6: starts the website; the requests for programs |
 | `payout_checker/migrations/` | Database tables. Add a new numbered file to change them; never edit one already used |
+| `payout_checker/demo.py` | The public demo: private copies, limits and clean-up |
+| `Dockerfile`, `render.yaml` | How the demo is built and hosted |
+| `.github/workflows/tests.yml` | Runs every test, and starts the demo under the free plan's limits, on each push |
 | `manage.py` | Starts the database and website, adds logins and keys |
 | `payout_checker/investigator.py` | Step 8: the LangGraph agent, its lookups and the checks on its answer |
 | `payout_checker/reply_checks.py` | Step 8: runs it for the website and records the owner's decision |
@@ -336,6 +374,7 @@ Differences up to `rounding_tolerance_inr` (Rs 1) are ignored individually.
 | `tests/test_screens.py` | Login, answers, AI reading and approvals, on the same kind of server |
 | `tests/test_tracking.py` | Replies, reminders, payments and totals |
 | `tests/test_investigator.py` | The agent with a scripted AI, and its web pages |
+| `tests/test_demo.py` | The demo's limits, privacy and clean-up |
 
 **To add a check:** write a failing test, add the rule to the matching function in `checks.py`, then add a row to the table above.
 
@@ -415,8 +454,8 @@ Measured on 30 December 2026:
 | Complaint notes passed on for review | 14 of 14 | 14 of 14 |
 | False alarms | 0 | 0 |
 
-- **Automated tests:** 266 pass, 129 of them on a real PostgreSQL server.
-- **Do the tests catch bugs?** Sixty-three bugs were added on purpose: eight in steps 1-3, six in step 4, six in step 5, nine in saving, twelve in the screens, ten in tracking and twelve in the investigator. The first tests missed four; every one is now caught.
+- **Automated tests:** 280 pass, 143 of them on a real PostgreSQL server.
+- **Do the tests catch bugs?** Seventy bugs were added on purpose: eight in steps 1-3, six in step 4, six in step 5, nine in saving, twelve in the screens, ten in tracking, twelve in the investigator and seven in the demo. The first tests missed five; every one is now caught.
 
 **Complaint notes, real AI services** (14 notes per month):
 
@@ -501,7 +540,7 @@ Move on when calculations match the hand check and at least 9 in 10 flags are ge
 
 ## Limits
 
-- **The website is for this computer only.** Before it goes online it needs HTTPS, password reset by email, a way to replace a lost key, and limits on request size and rate.
+- **Only the `--demo` version is meant to be public.** Before real cafes use it online, it needs password reset by email, a way to replace a lost key, and limits on request size and rate.
 - The page waits while AI reads the notes: about 20 seconds with Gemini for 14 notes, longer with Groq.
 - The command line and website keep separate results.
 - The owner sends each message by hand and records what happens. The app does not check recorded payments against the bank statement.
@@ -526,6 +565,6 @@ Move on when calculations match the hand check and at least 9 in 10 flags are ge
 ## Next steps
 
 1. **Strengthen step 4:** collect at least 100 real or realistic notes, especially ones where nobody knows what happened.
-2. **Put a demo online** with the sample data.
+2. **Put the demo online,** using the steps above.
 
 The most useful thing to get meanwhile is **one real payout report** with customer details removed.

@@ -10,7 +10,7 @@ from fastapi import Path as UrlPath
 from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import accounts, review, store, tracking
+from . import accounts, demo, review, store, tracking
 from .drafts import TITLES, rupees
 from .loader import DataError
 from .notes import Ask, ServiceError, SetupError
@@ -52,7 +52,8 @@ def same_site(request: Request) -> None:
 
 def create_pages(url: str, today: Callable[[], date], connect_ai: Callable[[], tuple[Ask, str, int]], ai_name: str,
                  connect_agent: Callable,
-                 read_file: Callable[[str, UploadFile], bytes], parse_map: Callable[[list[str]], dict[str, str]]) -> APIRouter:
+                 read_file: Callable[[str, UploadFile], bytes], parse_map: Callable[[list[str]], dict[str, str]],
+                 is_demo: bool = False) -> APIRouter:
     router = APIRouter(include_in_schema=False, dependencies=[Depends(same_site)])
 
     def signed_in(request: Request) -> dict:
@@ -69,15 +70,34 @@ def create_pages(url: str, today: Callable[[], date], connect_ai: Callable[[], t
 
     def page(request: Request, name: str, user: dict | None = None, status: int = 200, **values):
         notice = NOTICES.get(request.query_params.get("done", ""))
-        return templates.TemplateResponse(request, name, {"user": user, "today": today(), "notice": notice} | values, status)
+        return templates.TemplateResponse(request, name, {"user": user, "today": today(), "notice": notice, "is_demo": is_demo} | values, status)
 
     # --- login ---
 
     @router.get("/login")
     def login_page(request: Request):
-        return page(request, "login.html")
+        return page(request, "demo.html" if is_demo else "login.html")
 
-    @router.post("/login")
+    def logged_in(request: Request, token: str) -> RedirectResponse:
+        response = go("/")
+        response.set_cookie(COOKIE, token, max_age=accounts.SESSION_HOURS * 3600, httponly=True, samesite="lax",
+                            secure=is_demo or request.url.scheme == "https")       # the demo is always behind HTTPS
+        return response
+
+    if is_demo:
+        @router.post("/demo")
+        def start_demo(request: Request):
+            try:
+                with store.connect(url) as db:
+                    return logged_in(request, demo.start(db))
+            except demo.Full as e:
+                return page(request, "demo.html", status=503, error=str(e))
+
+    def not_in_demo() -> None:
+        if is_demo:
+            raise HTTPException(403, "This is turned off in the demo.")
+
+    @router.post("/login", dependencies=[Depends(not_in_demo)])
     def login(request: Request, email: Text = "", password: Text = ""):
         with store.connect(url) as db:
             token = accounts.log_in(db, email, password)
@@ -85,10 +105,7 @@ def create_pages(url: str, today: Callable[[], date], connect_ai: Callable[[], t
             return page(request, "login.html", status=401, email=email,
                         error=f"Wrong email or password. After {accounts.MAX_FAILURES} wrong tries, "
                               f"login pauses for {accounts.LOCK_MINUTES} minutes.")
-        response = go("/")
-        response.set_cookie(COOKIE, token, max_age=accounts.SESSION_HOURS * 3600, httponly=True, samesite="lax",
-                            secure=request.url.scheme == "https")
-        return response
+        return logged_in(request, token)
 
     @router.post("/logout")
     def logout(request: Request):
@@ -121,6 +138,7 @@ def create_pages(url: str, today: Callable[[], date], connect_ai: Callable[[], t
     def read_notes(request: Request, user: User):
         try:
             ask, _, workers = connect_ai()
+            ask = demo.limited(url, user["cafe_id"], ask) if is_demo else ask
             count, problem = review.read_notes(url, user["cafe_id"], ask, workers)
         except (SetupError, ServiceError) as e:
             count, problem = 0, str(e)
@@ -132,7 +150,7 @@ def create_pages(url: str, today: Callable[[], date], connect_ai: Callable[[], t
     def upload_page(request: Request, user: User):
         return page(request, "upload.html", user)
 
-    @router.post("/upload")
+    @router.post("/upload", dependencies=[Depends(not_in_demo)])
     def upload(request: Request, user: User, pos_orders: Annotated[UploadFile, File()],
                payout_report: Annotated[UploadFile, File()], bank_statement: Annotated[UploadFile, File()],
                owner_records: Annotated[UploadFile, File()], contract_terms: Annotated[UploadFile, File()],
@@ -324,7 +342,8 @@ def create_pages(url: str, today: Callable[[], date], connect_ai: Callable[[], t
         item = next((i for i in claim.items if i["case_id"] == case_id), None) if claim else None
         if not item:
             raise HTTPException(404, "There is no such item.")
-        return page(request, "check_new.html", user, status, item=item, ai_name=ai_name, **values)
+        return page(request, "check_new.html", user, status, item=item, ai_name=ai_name,
+                    sample=demo.REPLIES.get(item["case_type"], "") if is_demo else "", **values)
 
     @router.get("/messages/{approval_id}/check/{case_id}")
     def new_check(request: Request, user: User, approval_id: Id, case_id: Id):
@@ -350,7 +369,7 @@ def create_pages(url: str, today: Callable[[], date], connect_ai: Callable[[], t
     def run_check(request: Request, user: dict, rc, check_id: int):
         try:
             ask, _ = connect_agent()
-            rc.run(url, user["cafe_id"], check_id, ask)
+            rc.run(url, user["cafe_id"], check_id, demo.limited(url, user["cafe_id"], ask) if is_demo else ask)
         except (SetupError, review.Refused) as e:
             return check_page(request, user, check_id, 409, error=str(e))
         return go(f"/checks/{check_id}")

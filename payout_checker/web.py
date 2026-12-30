@@ -12,11 +12,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as AnyHTTPException
 
-from . import pages, store
+from . import demo, pages, store
 from .loader import DataError
 from .models import Decision
 
 MAX_FILE_BYTES = 5_000_000
+MAX_UPLOAD_BYTES = 26_000_000     # five files and the form around them
 
 
 class Case(BaseModel):
@@ -34,6 +35,25 @@ class Case(BaseModel):
     first_upload_id: int
     last_upload_id: int
     cleared_at: datetime | None
+
+
+class BodyLimit:
+    """Stop reading a request that is too large, whatever length it claimed to be."""
+
+    def __init__(self, app, limit: int):
+        self.app, self.limit = app, limit
+
+    async def __call__(self, scope, receive, send):
+        size = 0
+
+        async def counted():
+            nonlocal size
+            message = await receive()
+            size += len(message.get("body", b""))
+            if size > self.limit:
+                raise HTTPException(413, "That is too large.")
+            return message
+        await self.app(scope, counted, send)
 
 
 def parse_map(items: list[str]) -> dict[str, str]:
@@ -55,7 +75,7 @@ def no_ai():
 
 
 def create_app(database_url: str, connect_ai: Callable = no_ai, ai_name: str = "the AI service",
-               today: Callable[[], date] = date.today, connect_agent: Callable = no_ai) -> FastAPI:
+               today: Callable[[], date] = date.today, connect_agent: Callable = no_ai, is_demo: bool = False) -> FastAPI:
     @asynccontextmanager
     async def start(_):
         store.migrate(database_url)
@@ -64,7 +84,12 @@ def create_app(database_url: str, connect_ai: Callable = no_ai, ai_name: str = "
 
     app = FastAPI(title="Cafe payout checker", lifespan=start)
     app.mount("/static", StaticFiles(directory=pages.HERE / "static"))
-    app.include_router(pages.create_pages(database_url, today, connect_ai, ai_name, connect_agent, read_file, parse_map))
+    app.include_router(pages.create_pages(database_url, today, connect_ai, ai_name, connect_agent, read_file, parse_map, is_demo))
+    app.add_middleware(BodyLimit, limit=demo.MAX_BODY if is_demo else MAX_UPLOAD_BYTES)
+
+    @app.get("/health", include_in_schema=False)
+    def health():      # must not touch the database: hosts call this often, and it would never sleep
+        return {"ok": True}
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -72,6 +97,8 @@ def create_app(database_url: str, connect_ai: Callable = no_ai, ai_name: str = "
         if not request.url.path.startswith("/docs"):    # that page loads scripts from another site
             response.headers["Content-Security-Policy"] = (
                 "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        if is_demo:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
         if not request.url.path.startswith("/static"):
