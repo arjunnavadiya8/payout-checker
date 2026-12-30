@@ -81,7 +81,7 @@ def new_session(db, user_id: int) -> str:
 
 
 def user_for_session(db, token: str) -> dict | None:
-    return db.execute("""SELECT u.id, u.cafe_id, u.email, c.name AS cafe_name FROM sessions s
+    return db.execute("""SELECT u.id, u.cafe_id, u.email, c.name AS cafe_name, c.demo_today FROM sessions s
                          JOIN users u ON u.id = s.user_id JOIN cafes c ON c.id = u.cafe_id
                          WHERE s.token_hash = %s AND s.expires_at > now()""", [_token_hash(token)]).fetchone()
 

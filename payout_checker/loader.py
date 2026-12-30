@@ -20,6 +20,7 @@ RECORD_COLUMNS = ["record_type", "reference", "approved_amount", "note"]
 
 class DataError(Exception):
     """A problem with an input file that the user can fix."""
+    file, missing, unknown = "", (), ()      # set when columns are missing, so the website can offer to match them
 
 
 class Row:
@@ -60,7 +61,7 @@ class Row:
             raise DataError(f"{self.where}: '{column}' is '{raw}'. Dates must look like 2026-11-30.") from None
 
 
-def read_rows(path, columns, rename=None):
+def read_rows(path, columns, rename=None, may_be_empty=False):
     """Read a CSV. `rename` maps the file's own column names to ours."""
     try:
         with path.open(newline="", encoding="utf-8-sig") as f:
@@ -89,8 +90,10 @@ def read_rows(path, columns, rename=None):
         if unknown:
             message += (f" Unrecognised column: {', '.join(unknown)}."
                         f" If it holds the same data, add: --map {unknown[0]}={missing[0]}")
-        raise DataError(message)
-    if not raw_rows:
+        error = DataError(message)
+        error.file, error.missing, error.unknown = path.name, missing, unknown
+        raise error
+    if not raw_rows and not may_be_empty:
         raise DataError(f"{path.name}: the file has a header but no rows.")
     for n, r in enumerate(raw_rows, 2):
         if None in r or None in r.values():   # a stray comma would shift every later value
@@ -131,7 +134,7 @@ def load_terms(path, as_of=None):
         raise DataError(f"{path.name}: file not found in {path.parent}.") from None
     except KeyError as e:
         raise DataError(f"{path.name}: missing setting {e}.") from None
-    except (ValueError, TypeError, InvalidOperation) as e:
+    except (ValueError, TypeError, InvalidOperation, RecursionError) as e:
         raise DataError(f"{path.name}: a setting is not valid ({e}).") from None
 
 
@@ -158,5 +161,5 @@ def load(folder, payout_file=None, rename=None, as_of=None) -> CafeData:
                for r in read_rows(folder / "bank_statement.csv", BANK_COLUMNS)]
     records = [OwnerRecord(r.choice("record_type", ["COMPLAINT_NOTE", "AD_APPROVAL"]), r.text("reference", required=True),
                            r.money("approved_amount", blank_ok=True), r.text("note"))
-               for r in read_rows(folder / "owner_records.csv", RECORD_COLUMNS)]
+               for r in read_rows(folder / "owner_records.csv", RECORD_COLUMNS, may_be_empty=True)]
     return CafeData(orders, lines, credits, records, load_terms(folder / "contract_terms.json", as_of))

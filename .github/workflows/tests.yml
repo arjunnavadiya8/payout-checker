@@ -16,10 +16,17 @@ jobs:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: requirements*.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - run: pip install -r requirements-dev.txt
+      - run: npm ci --no-audit --no-fund && npm test && npm run build
+        working-directory: frontend
       - run: python verify_data.py
       - run: python score.py dev && python score.py holdout
-      - run: python -m pytest -q -rs      # starts its own PostgreSQL; needs no secrets
+      - run: python -m pytest -q -rs      # starts its own PostgreSQL and browser; needs no secrets
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -38,9 +45,10 @@ jobs:
             -e DATABASE_URL=postgresql://postgres:test@127.0.0.1:5432/postgres demo
           for i in $(seq 90); do curl -sf localhost:10000/health && break; sleep 2; done
           echo "ready after about $((i * 2)) seconds"
-          curl -sf -o /dev/null -w "start a demo: %{http_code} in %{time_total}s\n" -c jar -X POST -H "Origin: http://localhost:10000" localhost:10000/demo
+          curl -sf -o /dev/null -w "start a demo: %{http_code} in %{time_total}s\n" -c jar -X POST -H "Origin: http://localhost:10000" localhost:10000/app/demo
           sed -i 's/TRUE\t\([0-9]*\)\tsession/FALSE\t\1\tsession/' jar      # curl keeps a secure cookie off plain HTTP
-          curl -sf -b jar -w "\noverview: %{http_code} in %{time_total}s\n" localhost:10000/ | grep -E "4 message|overview:"
+          curl -sf -b jar -w "\noverview: %{http_code} in %{time_total}s\n" localhost:10000/app/overview | grep -E "PO41-4|overview:"
+          curl -sf localhost:10000/ | grep "/assets/index-"
           docker stats --no-stream demo
       - name: Load the AI packages under the same limits
         run: |

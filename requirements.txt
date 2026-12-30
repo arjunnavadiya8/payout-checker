@@ -5,7 +5,6 @@ pydantic>=2,<3
 # Only needed for the web service
 fastapi==0.170.4
 psycopg[binary,pool]==3.3.11
-jinja2==3.1.6
 python-multipart==0.0.37
 uvicorn==0.58.0
 # Only needed for the reply investigator

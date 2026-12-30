@@ -6,7 +6,7 @@ Finds money a food delivery platform may have wrongly kept from a cafe, and help
 
 This is the project's single document.
 
-**Built with:** Python, FastAPI, PostgreSQL, LangGraph, LangChain, Google Gemini (Groq optional), Jinja pages and pytest.
+**Built with:** Python, FastAPI, PostgreSQL, LangGraph, LangChain, Google Gemini (Groq optional), React with TypeScript, Tailwind CSS, pytest and Playwright.
 
 **Contents:** [Status](#status) · [Quick start](#quick-start) · [Web service](#web-service) · [Put the demo online](#put-the-demo-online) · [How it works](#how-it-works) · [Input files](#input-files) · [What it checks](#what-it-checks) · [Code guide](#code-guide) · [Design decisions](#design-decisions) · [Sample data](#sample-data) · [Test results](#test-results) · [Test plan](#test-plan) · [Limits](#limits) · [Next steps](#next-steps)
 
@@ -22,6 +22,7 @@ This is the project's single document.
 | 6 | Owner's website: upload, answer, edit, approve or reject | **Built** |
 | 7 | Track deadlines, replies and money recovered | **Built** |
 | 8 | LangGraph agent checks a platform's refusal against the records | **Built** |
+| 9 | React website, with uploads in the public demo | **Built** |
 
 It runs from the command line, or as a website with a login. It never sends anything to a platform.
 
@@ -89,13 +90,17 @@ Answers are saved in `output/note_answers.json` and `output/translations.json`, 
 
 ## Web service
 
-This is the owner's website: upload files, answer questions, then edit, approve or reject each message. **It never sends anything.** You need PostgreSQL 15 or newer installed, and the packages from [Quick start](#quick-start).
+This is the owner's website: upload files, answer questions, then edit, approve or reject each message. **It never sends anything.** You need PostgreSQL 15 or newer and Node.js 22 or newer installed, and the packages from [Quick start](#quick-start).
 
 ```
+npm --prefix frontend ci
+npm --prefix frontend run build
 .venv\Scripts\python manage.py start-db
 .venv\Scripts\python manage.py add-login owner@example.com "Sample Cafe"
 .venv\Scripts\python manage.py serve --today 2026-12-03
 ```
+
+The first two commands build the website. Run them again after changing anything in `frontend/`.
 
 1. `start-db` creates a private database in `.localdb/` on port 54329. It does not touch any other PostgreSQL server. To use your own, set `DATABASE_URL` in `.env`.
 2. `add-login` asks for a password of at least 10 characters. Run it again to change the password.
@@ -105,7 +110,7 @@ This is the owner's website: upload files, answer questions, then edit, approve 
 | Screen | What the owner does there |
 |---|---|
 | Overview | See money found and what to do next; let AI read the complaint notes |
-| Upload | Send the five files for a month |
+| Upload | Drop in the files for a month and type the contract's rates. If the payout report uses other column names, match them from a list |
 | Cases | See each problem and choose: claim it, ask the platform to explain, or do not claim |
 | Messages | Edit, approve or reject one message per payout. After sending it, record the reply and the money |
 
@@ -136,7 +141,7 @@ This is the owner's website: upload files, answer questions, then edit, approve 
 
 **Checking a refusal with AI**
 
-On a sent message, click **Refused? Check it with AI** next to an item and paste what the platform wrote. The AI looks through the cafe's records and suggests accepting or challenging the refusal. The owner decides, and can edit the challenge before sending it. See [How the reply investigator works](#how-the-reply-investigator-works).
+On a sent message, choose **Refused** for an item, click **Check with AI** and paste what the platform wrote. The AI looks through the cafe's records and suggests accepting or challenging the refusal. The owner decides, and can edit the challenge before sending it. See [How the reply investigator works](#how-the-reply-investigator-works).
 
 **Whose decision counts:** the owner's, then the AI's, then the rules'. An owner's answer lasts through new uploads, but is dropped if the case's amount, note or rule result changes. An AI answer is dropped if the note changes.
 
@@ -178,17 +183,19 @@ A case is recognised by its type, payout (or week, if there is no payout yet), o
 
 ## Put the demo online
 
-The demo is live at [payout-checker-demo.onrender.com](https://payout-checker-demo.onrender.com). On 30 December 2026 a full visit was tested there: AI read the 14 notes in 10 seconds, a message was approved and marked as sent, and AI checked a refusal in 3 seconds. The steps below set up your own copy.
+The demo is live at [payout-checker-demo.onrender.com](https://payout-checker-demo.onrender.com). The steps below set up your own copy.
 
-`python manage.py serve --demo` runs a public version. Each visitor clicks **Start the demo** and gets a private copy of the sample month, with no sign-up.
+`python manage.py serve --demo` runs a public version. Each visitor gets a private copy, with no sign-up: either the sample month, or an empty one for their own files. The sample copy pretends it is 3 December 2026; an empty copy uses the real date.
 
 | Protection | How |
 |---|---|
 | Visitors cannot see each other | Each gets a separate cafe, using the same access checks as real cafes |
-| No real data | Uploads and password logins are off |
+| Uploaded files | Visitors are told to remove personal details, and must confirm it. **End demo** deletes the copy and its files at once |
+| Upload size | At most 3 uploads per copy, each up to 1 MB in total and 2,000 rows per file |
+| Real accounts | Password logins are off |
 | AI cost | At most 60 AI requests per visitor per day and 500 for everyone (UTC days) |
 | Database size | At most 200 demos at once; each expires after 12 hours and is deleted when the next visitor starts |
-| Large requests | Stopped at 200 KB |
+| Other large requests | Stopped at 200 KB |
 
 One person could still use up the day's AI allowance or the 200 places. That would interrupt the demo, not run up a bill, if the AI key has no billing attached.
 
@@ -209,7 +216,7 @@ One person could still use up the day's AI allowance or the 200 places. That wou
 2. **Gemini:** in Google AI Studio, create a separate key in a project **without billing**, so the demo can never cost money.
 3. **Render:** sign up at [render.com](https://render.com) with GitHub, choose **New > Blueprint**, and select this repository. It reads `render.yaml`.
 4. Paste the Neon address as `DATABASE_URL` and the new key as `GEMINI_API_KEY`. Never put either in a file here.
-5. Open the `onrender.com` address and click **Start the demo**.
+5. Open the `onrender.com` address and click **Try it with sample data**.
 
 Later pushes to `main` go live only if the GitHub tests pass. Those tests also start the demo with Render's free memory and processor limits: it was ready in about 14 seconds and used 132 MB of the 512 MB.
 
@@ -356,7 +363,8 @@ Differences up to `rounding_tolerance_inr` (Rs 1) are ignored individually.
 | `payout_checker/review.py` | Step 6: AI reading, owner answers, and approving messages |
 | `payout_checker/tracking.py` | Step 7: sent messages, replies, reminders and payments |
 | `payout_checker/accounts.py` | Step 6: passwords and sessions |
-| `payout_checker/pages.py`, `templates/`, `static/` | Step 6: the owner's screens |
+| `payout_checker/screens.py` | Steps 6-8: what the website asks for, as JSON |
+| `frontend/src/` | The website: one file per screen in `screens/`, shared pieces in `ui.tsx` |
 | `payout_checker/web.py` | Step 6: starts the website; the requests for programs |
 | `payout_checker/migrations/` | Database tables. Add a new numbered file to change them; never edit one already used |
 | `payout_checker/demo.py` | The public demo: private copies, limits and clean-up |
@@ -376,6 +384,8 @@ Differences up to `rounding_tolerance_inr` (Rs 1) are ignored individually.
 | `tests/test_services.py` | The Google and Groq SDKs against a local server, the `--ai` command and the accuracy script |
 | `tests/test_web.py` | Saving, repeat uploads and access, on a temporary PostgreSQL server |
 | `tests/test_screens.py` | Login, answers, AI reading and approvals, on the same kind of server |
+| `tests/test_browser.py` | The website in Chrome or Edge, at desktop and phone size |
+| `frontend/src/logic.test.ts` | Money format, file recognition and contract rates |
 | `tests/test_tracking.py` | Replies, reminders, payments and totals |
 | `tests/test_investigator.py` | The agent with a scripted AI, and its web pages |
 | `tests/test_demo.py` | The demo's limits, privacy and clean-up |
@@ -404,7 +414,8 @@ Differences up to `rounding_tolerance_inr` (Rs 1) are ignored individually.
 - **Plain SQL, no ORM.** The queries are short and easier to read directly.
 - **Amounts are sent as text,** such as `"35.40"`, because many programs would turn a number into a float.
 
-- **Simple web pages, no JavaScript.** They work on a phone and leave less to break.
+- **React, but not Next.js.** The website is a private tool, so it does not need search ranking or a second server. FastAPI serves the built files from the same address, which keeps the login cookie and its protections simple.
+- **All rules stay in Python.** The website shows amounts and asks for changes. It never calculates a claim or decides what is allowed.
 - **Standard protections on the website.** Slow password hashing, hashed session tokens, a pause after five wrong passwords, and refusal of forms sent from other websites.
 - **A note that blames the cafe is never quoted in a claim.** If the owner claims anyway, the draft gives no reason and asks them to add one.
 
@@ -458,7 +469,7 @@ Measured on 30 December 2026:
 | Complaint notes passed on for review | 14 of 14 | 14 of 14 |
 | False alarms | 0 | 0 |
 
-- **Automated tests:** 280 pass, 143 of them on a real PostgreSQL server.
+- **Automated tests:** 296 pass, including 10 in a real browser, plus 5 for the website's own logic.
 - **Do the tests catch bugs?** Seventy bugs were added on purpose: eight in steps 1-3, six in step 4, six in step 5, nine in saving, twelve in the screens, ten in tracking, twelve in the investigator and seven in the demo. The first tests missed five; every one is now caught.
 
 **Complaint notes, real AI services** (14 notes per month):
@@ -549,7 +560,8 @@ Move on when calculations match the hand check and at least 9 in 10 flags are ge
 - The command line and website keep separate results.
 - The owner sends each message by hand and records what happens. The app does not check recorded payments against the bank statement.
 - A platform may add a refund to a later payout instead of paying it separately. The owner must then record only the part that belongs to the claim.
-- The original files, including owner notes, are stored unencrypted and there is no delete option yet. Do not upload real data.
+- The original files, including owner notes, are not encrypted by the app, and outside the demo there is no delete option yet. Do not upload confidential data.
+- A message can be up to 20,000 characters, so a payout with hundreds of problems must be shortened by hand before it can be approved.
 - Uploading files again after the checking rules change does not recheck them, because the files are recognised as already saved.
 - Repeat refunds and ad approvals are compared within one upload, not across months.
 - It has never read a real Swiggy or Zomato report.

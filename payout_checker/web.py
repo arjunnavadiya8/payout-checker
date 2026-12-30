@@ -1,21 +1,26 @@
-"""Step 6: the web service. Programs use /api with a cafe's access key; the owner's screens are in pages.py."""
+"""Step 6: the web service. Programs use /api with a cafe's access key; the owner's website uses /app, in screens.py."""
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path as FilePath
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Path, Query, Request, Response, UploadFile
-from fastapi.exception_handlers import http_exception_handler
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as AnyHTTPException
 
-from . import demo, pages, store
+from . import demo, screens, store
 from .loader import DataError
 from .models import Decision
+from .notes import SetupError
 
+WEBSITE = FilePath(__file__).parent.parent / "frontend" / "dist"      # made by: npm run build
 MAX_FILE_BYTES = 5_000_000
 MAX_UPLOAD_BYTES = 26_000_000     # five files and the form around them
 
@@ -40,17 +45,17 @@ class Case(BaseModel):
 class BodyLimit:
     """Stop reading a request that is too large, whatever length it claimed to be."""
 
-    def __init__(self, app, limit: int):
-        self.app, self.limit = app, limit
+    def __init__(self, app, limit: int, upload_limit: int):
+        self.app, self.limit, self.upload_limit = app, limit, upload_limit
 
     async def __call__(self, scope, receive, send):
-        size = 0
+        size, limit = 0, self.upload_limit if scope.get("path", "").endswith(("/upload", "/uploads")) else self.limit
 
         async def counted():
             nonlocal size
             message = await receive()
             size += len(message.get("body", b""))
-            if size > self.limit:
+            if size > limit:
                 raise HTTPException(413, "That is too large.")
             return message
         await self.app(scope, counted, send)
@@ -71,21 +76,25 @@ def read_file(name: str, upload: UploadFile) -> bytes:
 
 
 def no_ai():
-    raise pages.SetupError("No AI service is set up.")
+    raise SetupError("No AI service is set up.")
 
 
 def create_app(database_url: str, connect_ai: Callable = no_ai, ai_name: str = "the AI service",
-               today: Callable[[], date] = date.today, connect_agent: Callable = no_ai, is_demo: bool = False) -> FastAPI:
+               today: Callable[[], date] = date.today, connect_agent: Callable = no_ai, is_demo: bool = False,
+               website: FilePath = WEBSITE) -> FastAPI:
     @asynccontextmanager
     async def start(_):
         store.migrate(database_url)
         with store.pooled(database_url):
+            if is_demo:
+                with store.connect(database_url) as db:
+                    demo.delete_expired(db)
             yield
 
     app = FastAPI(title="Cafe payout checker", lifespan=start)
-    app.mount("/static", StaticFiles(directory=pages.HERE / "static"))
-    app.include_router(pages.create_pages(database_url, today, connect_ai, ai_name, connect_agent, read_file, parse_map, is_demo))
-    app.add_middleware(BodyLimit, limit=demo.MAX_BODY if is_demo else MAX_UPLOAD_BYTES)
+    app.include_router(screens.create_screens(database_url, today, connect_ai, ai_name, connect_agent, read_file, parse_map, is_demo))
+    app.add_middleware(BodyLimit, limit=demo.MAX_BODY,
+                       upload_limit=demo.MAX_UPLOAD + demo.MAX_BODY if is_demo else MAX_UPLOAD_BYTES)
 
     @app.get("/health", include_in_schema=False)
     def health():      # must not touch the database: hosts call this often, and it would never sleep
@@ -96,20 +105,28 @@ def create_app(database_url: str, connect_ai: Callable = no_ai, ai_name: str = "
         response = await call_next(request)
         if not request.url.path.startswith("/docs"):    # that page loads scripts from another site
             response.headers["Content-Security-Policy"] = (
-                "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+                "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; "
+                "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
         if is_demo:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
-        if not request.url.path.startswith("/static"):
-            response.headers["Cache-Control"] = "no-store"      # so Back shows nothing after logging out
+        # Files in /assets have a new name whenever they change. Nothing else is kept, so Back shows nothing after logging out.
+        kept = request.url.path.startswith("/assets/") and response.status_code == 200
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if kept else "no-store"
         return response
 
     @app.exception_handler(AnyHTTPException)
     async def explain(request: Request, error: AnyHTTPException):
-        if request.url.path.startswith("/api") or error.status_code < 400:
-            return await http_exception_handler(request, error)
-        return pages.templates.TemplateResponse(request, "error.html", {"error": error.detail}, error.status_code)
+        if request.url.path.startswith("/app/"):
+            return JSONResponse({"error": error.detail}, error.status_code)
+        return await http_exception_handler(request, error)
+
+    @app.exception_handler(RequestValidationError)
+    async def explain_form(request: Request, error: RequestValidationError):
+        if request.url.path.startswith("/app/"):
+            return JSONResponse({"error": "Something is missing or not valid. Check what you entered and try again."}, 422)
+        return await request_validation_exception_handler(request, error)
 
     def cafe_id(key: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))]) -> int:
         with store.connect(database_url) as db:
@@ -157,5 +174,22 @@ def create_app(database_url: str, connect_ai: Callable = no_ai, ai_name: str = "
         if found is None:   # the same answer whether it is missing or another cafe's
             raise HTTPException(404, "No such case.")
         return found
+
+    # --- the website: one page, which then shows every screen ---
+
+    if (website / "index.html").exists():
+        app.mount("/assets", StaticFiles(directory=website / "assets"))
+
+    @app.get("/icon.svg", include_in_schema=False)
+    def icon():
+        return FileResponse(website / "icon.svg")
+
+    @app.get("/{page:path}", include_in_schema=False)
+    def index(page: str):
+        if page.startswith(("api/", "assets/")):
+            raise HTTPException(404, "There is no such address.")
+        if not (website / "index.html").exists():
+            return PlainTextResponse("The website is not built yet. In the frontend folder run: npm ci, then npm run build", 503)
+        return FileResponse(website / "index.html")
 
     return app

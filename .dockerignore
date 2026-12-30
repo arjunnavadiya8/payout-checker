@@ -4,3 +4,6 @@
 !payout_checker
 !data/dev
 **/__pycache__
+!frontend
+frontend/node_modules
+frontend/dist

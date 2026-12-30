@@ -211,14 +211,15 @@ def rows(o, table="reply_checks"):
 def test_challenge_from_reply_to_waiting_again(owner):
     o = owner
     o.web.post(f"/messages/{o.claim_id}/reply", data={"case": [o.case["id"]], "agreed": ["0"], "note": ["Already settled"]})
-    assert "Already settled" in o.web.get(f"/messages/{o.claim_id}/check/{o.case['id']}").text
-    path = start(o).headers["location"]
-    page = o.web.get(path).text
-    assert "Challenge the refusal" in page and "(ticket T-9)" in page
+    assert o.web.get(f"/messages/{o.claim_id}/check/{o.case['id']}").json()["reply"] == "Already settled"
+    path = start(o).json()["go"]
+    check = o.web.get(path).json()
+    page = check["message"]
+    assert (check["status"], check["result"]["suggestion"]) == ("READY", "CHALLENGE") and "(ticket T-9)" in page
     assert "- Our sales list shows order FA410339 on 2026-11-22, Rs 820.00, delivered." in page
-    assert "Refusal check: decide" in o.web.get(f"/messages/{o.claim_id}").text
+    assert ["READY"] in [[k["status"] for k in i["checks"]] for i in o.web.get(f"/messages/{o.claim_id}").json()["items"]]
     r = o.web.post(path + "/decide", data={"decision": "CHALLENGE", "text": "Please look again.\n"})
-    assert r.headers["location"] == f"/messages/{o.claim_id}?done=challenged"
+    assert r.json()["go"] == f"/messages/{o.claim_id}"
     i, claim = item(o)
     assert i["agreed"] is None and str(claim.approval["last_contact_on"]) == "2026-12-03"
     assert "Please look again." in o.web.get(path).text and "Sent a challenge" in o.web.get(f"/cases/{o.case['id']}").text
@@ -228,7 +229,7 @@ def test_challenge_from_reply_to_waiting_again(owner):
 
 
 def test_accept_records_zero_and_the_reason(owner):
-    path = start(owner).headers["location"]
+    path = start(owner).json()["go"]
     owner.web.post(path + "/decide", data={"decision": "ACCEPT"})
     i, _ = item(owner)
     assert i["agreed"] == 0 and i["reply_note"] == "Refusal accepted: already settled in payout PO41-3"
@@ -236,41 +237,41 @@ def test_accept_records_zero_and_the_reason(owner):
 
 def test_question_survives_and_can_be_answered(owner):
     owner.agent.script = Script([ORDER, call("ask_owner", question="Did <b>you</b> cancel it?")], finish(evidence=["E1", "E3"]))
-    path = start(owner).headers["location"]
-    page = owner.web.get(path).text
-    assert "One question for you" in page and "<b>you" not in page
+    path = start(owner).json()["go"]
+    page = owner.web.get(path).json()
+    assert (page["status"], page["question"]) == ("QUESTION", "Did <b>you</b> cancel it?")
     assert owner.web.post(path + "/decide", data={"decision": "ACCEPT"}).status_code == 409
     assert owner.web.post(path + "/answer", data={"text": " "}).status_code == 409
     owner.web.post(path + "/answer", data={"text": "No, I did not"})
-    page = owner.web.get(path).text
-    assert "said: &#34;No, I did not&#34;" in page and "Private: not put in the message" in page
-    assert "I did not" not in page[page.index("<textarea"):page.index("</textarea>")]
+    page = owner.web.get(path).json()
+    [private] = [e["fact"] for e in page["evidence"] if e.get("private") and "I did not" in e["fact"]]
+    assert 'said: "No, I did not"' in private and "I did not" not in page["message"]
     assert owner.web.post(path + "/answer", data={"text": "Again"}).status_code == 409
 
 
 def test_outage_is_shown_and_continues(owner):
     owner.agent.script = Script(ORDER, ServiceError("Gemini's rate limit was reached."), finish())
-    path = start(owner).headers["location"]
-    assert "rate limit was reached" in owner.web.get(path).text
+    path = start(owner).json()["go"]
+    assert "rate limit was reached" in owner.web.get(path).json()["problem"]
     owner.web.post(path + "/continue")
-    assert "Challenge the refusal" in owner.web.get(path).text and len(owner.agent.script.seen) == 3
+    assert owner.web.get(path).json()["status"] == "READY" and len(owner.agent.script.seen) == 3
 
 
 def test_finished_check_leaves_no_working_copy(owner):
-    path = start(owner).headers["location"]
+    path = start(owner).json()["go"]
     thread = "reply-check-" + path.split("/")[-1]
     assert thread not in str(rows(owner, "checkpoints")) + str(rows(owner, "checkpoint_writes")) + str(rows(owner, "checkpoint_blobs"))
 
 
 def test_deleted_check_leaves_nothing_and_can_be_redone(owner):
     owner.agent.script = Script(ORDER, ServiceError("busy"))
-    path = start(owner).headers["location"]
+    path = start(owner).json()["go"]
     number = path.split("/")[-1]
     assert f"reply-check-{number}" in str(rows(owner, "checkpoints"))
     owner.web.post(path + "/discard")
     assert f"reply-check-{number}" not in str(rows(owner, "checkpoints")) and owner.web.get(path).status_code == 404
     owner.agent.script = Script(ORDER, finish())
-    assert start(owner).headers["location"] != path
+    assert start(owner).json()["go"] != path
 
 
 def test_two_clicks_make_one_check(owner):
@@ -283,13 +284,13 @@ def test_two_clicks_make_one_check(owner):
     owner.agent.script = Slow(*script.turns)
     with ThreadPoolExecutor(2) as pool:
         codes = sorted(r.status_code for r in pool.map(lambda _: start(owner), range(2)))
-    assert codes in ([303, 303], [303, 409]) and len(owner.agent.script.seen) == 2
+    assert codes in ([200, 200], [200, 409]) and len(owner.agent.script.seen) == 2
     assert sum(r["case_id"] == owner.case["id"] for r in rows(owner)) == 1
 
 
 def test_challenge_needs_real_evidence(owner):
     owner.agent.script = Script([ORDER, call("ask_owner", question="Did you cancel it?")], finish(evidence=["E3"]))
-    path = start(owner).headers["location"]
+    path = start(owner).json()["go"]
     owner.web.post(path + "/answer", data={"text": "No"})
     assert PLACEHOLDER in owner.web.get(path).text
     r = owner.web.post(path + "/decide", data={"decision": "CHALLENGE", "text": f"Hello {PLACEHOLDER}"})
@@ -297,13 +298,14 @@ def test_challenge_needs_real_evidence(owner):
 
 
 def test_warns_when_the_note_was_read_the_other_way(owner):
-    path = start(owner).headers["location"]
+    path = start(owner).json()["go"]
     with store.connect(owner.url) as db:
         db.execute("UPDATE reply_checks SET result = result || '{\"suggestion\": \"ACCEPT\"}' WHERE id = %s", [path.split("/")[-1]])
-        assert "Careful" not in owner.web.get(path).text
+        assert owner.web.get(path).json()["ai_decision"] is None
         db.execute("INSERT INTO ai_answers VALUES (%s, '', 'DISPUTE', '', '', false, '')", [owner.case["id"]])
         db.commit()
-    assert "Careful: AI read your note earlier as a delivery problem" in owner.web.get(path).text
+    page = owner.web.get(path).json()       # the website warns when these two disagree
+    assert (page["result"]["suggestion"], page["ai_decision"]) == ("ACCEPT", "DISPUTE")
 
 
 @pytest.mark.parametrize("reply", ["", "   ", "x" * 5001, "a\0b"])
@@ -322,7 +324,7 @@ def test_only_refused_items_of_sent_messages(owner):
 
 
 def test_other_cafes_and_strangers_see_nothing(owner, new_owner, client):
-    path = start(owner).headers["location"]
+    path = start(owner).json()["go"]
     other = new_owner()
     before = [r for r in rows(owner) if r["case_id"] == owner.case["id"]]
     assert other.web.get(path).status_code == 404
@@ -330,8 +332,8 @@ def test_other_cafes_and_strangers_see_nothing(owner, new_owner, client):
     assert start_as(other, owner).status_code == 404
     for action in ("decide", "answer", "discard", "continue"):
         form = {"decision": "ACCEPT", "text": "x"}
-        assert other.web.post(f"{path}/{action}", data=form).status_code in (303, 404)
-        assert client.post(f"{path}/{action}", data=form, headers={"Origin": "http://testserver"}).headers["location"] == "/login"
+        assert other.web.post(f"{path}/{action}", data=form).status_code == 404
+        assert client.post(f"/app{path}/{action}", data=form, headers={"Origin": "http://testserver"}).status_code == 401
     assert [r for r in rows(owner) if r["case_id"] == owner.case["id"]] == before and item(owner)[0]["agreed"] is None
 
 
@@ -343,5 +345,5 @@ def test_ai_reads_only_this_cafes_uploads(owner, new_owner):
     stranger = new_owner()
     stranger.upload({n: b.replace(b"FA410339", b"FA999999") for n, b in DEV.items()})
     owner.agent.script = Script(call("look_up_order", order_id="FA999999"), finish())
-    page = owner.web.get(start(owner).headers["location"]).text
+    page = owner.web.get(start(owner).json()["go"]).text
     assert "Order FA999999 is not in our sales list." in page

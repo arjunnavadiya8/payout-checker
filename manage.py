@@ -122,15 +122,15 @@ def main(argv=None):
     else:
         import uvicorn
         from payout_checker.ai import connect
-        from payout_checker.web import create_app
-        from payout_checker.demo import TODAY
+        from payout_checker.web import WEBSITE, create_app
         if args.demo and "-pooler" in url:
             raise SystemExit("DATABASE_URL uses Neon's pooled address, which does not support the locks this app needs. "
                              "In Neon, turn off 'Connection pooling' and copy the address again.")
+        if not (WEBSITE / "index.html").exists():
+            raise SystemExit("The website is not built yet. Run: npm --prefix frontend ci && npm --prefix frontend run build")
         if args.demo:   # loaded now, or the first visitor's page would freeze for about 20 seconds on a small host
             import langchain_google_genai, payout_checker.reply_checks  # noqa: E401, F401
         host = "0.0.0.0" if args.demo else "127.0.0.1"      # without --demo, this computer only
-        today = args.today or (TODAY if args.demo else None)
         print(f"Open http://127.0.0.1:{args.port}   (Ctrl+C to stop)")
 
         def connect_agent():
@@ -138,7 +138,7 @@ def main(argv=None):
             return connect_investigator(args.ai, ROOT / ".env")
 
         app = create_app(url, lambda: connect(args.ai, ROOT / ".env"), {"gemini": "Google Gemini", "groq": "Groq"}[args.ai],
-                         lambda: today or date.today(), connect_agent, args.demo)
+                         lambda: args.today or date.today(), connect_agent, args.demo)
         uvicorn.run(app, host=host, port=args.port, log_level="warning")
 
 
